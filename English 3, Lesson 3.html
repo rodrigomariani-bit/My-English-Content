@@ -2577,7 +2577,7 @@ const SEND_CARD = () => `<article class="ex send-card"><h2>Send your answers to 
   <p class="send-note">Finished this part? Send your answers now. Your teacher sees your score and all your answers so far, from every part of the lesson. Write your name and class number at the top of the page first.</p>
   <div class="res-actions"><button class="btn btn-primary" data-act="send">Send to my teacher</button><button class="btn btn-ghost" data-act="goto-results">See my results</button></div>
   <div class="fb" role="status"${state.sentAt ? '' : ' hidden'}>${state.sentAt ? fbTitle('ok', `Last sent on ${esc(new Date(state.sentAt).toLocaleString())}.`) : ''}</div></article>`;
-function ensureSendCards() {
+function ensureSendCards() { return; /* 01/12/2026: the send card is only in My results, at the end */
   $$('.view').forEach(v => { if (v.dataset.view !== 'results' && !$(':scope > .send-card', v)) v.insertAdjacentHTML('beforeend', SEND_CARD()); });
 }
 async function sendAnswers(btn) {
