@@ -1430,7 +1430,7 @@ function renderResults() {
     ${t.p.map(r => row(`Exercise ${r.x.r}`, r.first || 0, r.x.total, r.done ? '' : 'Not finished yet.')).join('')}
   </div><p class="total">Score: <b>${t.first}/${TOTAL}</b>${left ? ` <span>(${left} exercise${left > 1 ? 's' : ''} not finished yet)</span>` : ''}</p></article>
   <article class="ex send-card"><h2>Send your answers to your teacher</h2>
-    <p class="send-note">Your teacher sees your score and all your answers. Write your name and class number at the top of the page first. If you change something later, you can send again.</p>
+    <p class="send-note">Finished all the exercises? Send your answers now. Your teacher sees your score and all your answers. Write your name and class number at the top of the page first.</p>
     <div class="res-actions"><button class="btn btn-primary" data-act="send">Send to my teacher</button><button class="btn btn-ghost" data-act="copy">Copy my answers</button></div>
     <div class="fb" id="send-fb" role="status"${state.sentAt ? '' : ' hidden'}>${state.sentAt ? fbTitle('ok', `Sent on ${esc(new Date(state.sentAt).toLocaleString())}.`) : ''}</div>
     <textarea class="report-box" id="report-box" readonly hidden aria-label="Your answers"></textarea></article>
@@ -1463,7 +1463,7 @@ const SEND_CARD = () => `<article class="ex send-card"><h2>Send your answers to 
   <p class="send-note">Finished this exercise? Send your answers now. Your teacher sees your score and all your answers so far. Write your name and class number at the top of the page first.</p>
   <div class="res-actions"><button class="btn btn-primary" data-act="send">Send to my teacher</button><button class="btn btn-ghost" data-act="goto-results">See my results</button></div>
   <div class="fb" role="status"${state.sentAt ? '' : ' hidden'}>${state.sentAt ? fbTitle('ok', `Last sent on ${esc(new Date(state.sentAt).toLocaleString())}.`) : ''}</div></article>`;
-function ensureSendCards() {
+function ensureSendCards() { return; /* 01/12/2026: the send card is only in My results, at the end */
   $$('.view').forEach(v => { if (v.dataset.view !== 'results' && !$(':scope > .send-card', v)) v.insertAdjacentHTML('beforeend', SEND_CARD()); });
 }
 async function sendAnswers(btn) {
