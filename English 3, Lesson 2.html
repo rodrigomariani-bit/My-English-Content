@@ -1701,13 +1701,8 @@ function checkSentence(raw, item) {
   for (const a of item.a) {
     const txt = a.t || a;
     if (toks(txt).join(' ') === t.join(' ')) {
-      const want = txt.trim().slice(-1);
-      if (s[0] !== s[0].toUpperCase()) return {st: 'almost', msg: 'Start your sentence with a capital letter.'};
       for (const nm of (item.names || [])) if (new RegExp(`\\b${nm.toLowerCase()}\\b`).test(s)) return {st: 'almost', msg: 'Names start with a capital letter.'};
       if (/(^|\s)i(\s|$)/.test(s)) return {st: 'almost', msg: 'Write the word I with a capital letter.'};
-      const end = s.slice(-1);
-      if (want === '?' && end !== '?') return {st: 'almost', msg: 'This is a question, so end it with a question mark (?).'};
-      if (want === '.' && !/[.!]/.test(end)) return {st: 'almost', msg: 'End your sentence with a period (.).'};
       if (a.almost) return {st: 'almost', msg: a.almost};
       return {st: 'ok'};
     }
@@ -1920,8 +1915,6 @@ function checkRead(raw, it) {
     const tips = [];
     const tp = it.tip ? it.tip(s) : '';
     if (tp) tips.push(tp);
-    if (s0[0] !== s0[0].toUpperCase()) tips.push('Start with a capital letter.');
-    if (!/[.!?"”]$/.test(s0)) tips.push('End your sentence with a period.');
     return {st: 'ok', msg: ['Good answer!'].concat(tips, ['Your teacher will check it too.']).join(' ')};
   }
   const near = it.near.find(([re]) => re.test(s));
@@ -1945,15 +1938,12 @@ function checkOpen(raw, it) {
   const gi = grammarIssues(s0);
   if (gi.length) return {st: 'almost', title: 'Nice answer! Now fix the grammar.', msg: gi.join(' ')};
   const r = it.check(words(s0));
-  const tips = [];
-  if (s0[0] !== s0[0].toUpperCase()) tips.push('Start with a capital letter.');
-  if (!/[.!?"”]$/.test(s0)) tips.push('End your sentence with a period.');
   if (r && r[0] !== 'ok') return {st: r[0], msg: r[1]};
   if (!r) {
-    if (toks(s0).length >= 5) return {st: 'creative', title: 'Creative answer!', msg: tips.concat(['Your teacher will check it too.']).join(' ')};
+    if (toks(s0).length >= 5) return {st: 'creative', title: 'Creative answer!', msg: 'Your teacher will check it too.'};
     return {st: 'almost', msg: `Try a complete sentence, like: ${typo(it.ex)}`};
   }
-  return {st: 'ok', msg: ['Good answer!'].concat(tips, ['Your teacher will check it too.']).join(' ')};
+  return {st: 'ok', msg: 'Good answer! Your teacher will check it too.'};
 }
 
 /* ---------- content: You know how to... ---------- */
@@ -1978,10 +1968,7 @@ function checkOpt(raw, it) {
   const [st, msg] = it.check(s);
   const gi = grammarIssues(s0);
   if (gi.length) return {st: 'almost', title: st === 'ok' ? 'Good example! Now fix the grammar.' : 'Good start! Fix the grammar too.', msg: gi.join(' ') + (st === 'ok' ? '' : ' ' + typo(msg))};
-  const tips = [];
-  if (s0[0] !== s0[0].toUpperCase() && s0[0] !== '"' && s0[0] !== '“') tips.push('Start with a capital letter.');
-  if (!/[.!?"”]$/.test(s0)) tips.push('End with a period or a question mark.');
-  return {st, msg: typo(msg) + (tips.length ? ' ' + tips.join(' ') : '') + (st === 'ok' ? ' Your teacher will check it too.' : '')};
+  return {st, msg: typo(msg) + (st === 'ok' ? ' Your teacher will check it too.' : '')};
 }
 
 /* ---------- rendering: Section 3, You know how to ---------- */

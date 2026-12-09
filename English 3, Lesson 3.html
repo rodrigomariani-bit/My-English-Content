@@ -1775,7 +1775,6 @@ function grammarIssues(raw) {
 
 /* ---------- content: Section 3 ---------- */
 const PRON = ['i', 'you', 'he', 'she', 'it', 'we', 'they'];
-const capFirst = s => s[0] === s[0].toUpperCase();
 
 /* I. Where were they? (pronoun + was / were + the place in parentheses) */
 const P1 = [
@@ -1801,8 +1800,7 @@ function checkWhere(raw, it) {
       if (t.slice(i, i + base.length).join(' ') !== base.join(' ')) continue;
       const extra = t.slice(0, i).concat(t.slice(i + base.length));
       if (!extra.every(w => qw.has(w))) return {st: 'almost', msg: 'Good! But there are extra words. Follow the examples: pronoun + was or were + the place.'};
-      if (!capFirst(s0)) return {st: 'almost', msg: 'Start your sentence with a capital letter.'};
-      if (!/[.!]$/.test(s0)) return {st: 'almost', msg: 'End your sentence with a period (.).'};
+      if (/(^|\s)i(\s|'|’|$)/.test(s0)) return {st: 'almost', msg: 'Write the word I with a capital letter.'};
       return {st: 'ok'};
     }
   }
@@ -1856,7 +1854,6 @@ function checkSentence(raw, item) {
   const t = toks(s);
   for (const a of item.a) {
     if (toks(a).join(' ') === t.join(' ')) {
-      if (!capFirst(s)) return {st: 'almost', msg: 'Start your question with a capital letter.'};
       for (const nm of (item.names || [])) if (new RegExp(`\\b${nm.toLowerCase()}\\b`).test(s)) return {st: 'almost', msg: item.capMsg || 'Names start with a capital letter.'};
       return {st: 'ok'};
     }
@@ -1899,9 +1896,7 @@ function checkNo(raw, it) {
   const t = toks(s0);
   const want = ['no', it.subj, it.neg, 'too', it.adj];
   if (t.join(' ') === want.join(' ')) {
-    if (!capFirst(s0)) return {st: 'almost', msg: 'Start your answer with a capital letter.'};
     if (!/^no\s*,/i.test(s0)) return {st: 'almost', msg: 'Put a comma after No, as in the examples.'};
-    if (!/[.!]$/.test(s0)) return {st: 'almost', msg: 'End your sentence with a period (.).'};
     return {st: 'ok'};
   }
   if (t[0] === 'yes' || t[0] === 'yeah') return {st: 'bad', msg: 'Answer with No, as in the examples.'};
@@ -2012,8 +2007,6 @@ function checkOpen(raw, it) {
   if (st !== 'ok') return {st, msg: extra};
   const tips = [];
   if (extra) tips.push(extra);
-  if (!capFirst(s0)) tips.push('Start with a capital letter.');
-  if (!/[.!?"”]$/.test(s0)) tips.push('End your sentence with a period.');
   return {st: 'ok', msg: ['Good answer!'].concat(tips, ['Your teacher will check it too.']).join(' ')};
 }
 
@@ -2059,10 +2052,7 @@ function checkOpt(raw, it) {
   const [st, msg] = it.check(s);
   const gi = grammarIssues(s0);
   if (gi.length) return {st: 'almost', title: st === 'ok' ? 'Good example! Now fix the grammar.' : 'Good start! Fix the grammar too.', msg: gi.join(' ') + (st === 'ok' ? '' : ' ' + typo(msg))};
-  const tips = [];
-  if (!capFirst(s0) && s0[0] !== '"' && s0[0] !== '“') tips.push('Start with a capital letter.');
-  if (!/[.!?"”]$/.test(s0)) tips.push('End with a period or a question mark.');
-  return {st, msg: typo(msg) + (tips.length ? ' ' + tips.join(' ') : '') + (st === 'ok' ? ' Your teacher will check it too.' : '')};
+  return {st, msg: typo(msg) + (st === 'ok' ? ' Your teacher will check it too.' : '')};
 }
 
 /* ---------- content: Practice Makes Perfect 1 ---------- */

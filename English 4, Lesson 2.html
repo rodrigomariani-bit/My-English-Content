@@ -1552,11 +1552,7 @@ function grammarIssues(raw) {
 const OPEN = new Set(['a', 'pic', 'opt']);
 const capFirst = s => s.charAt(0).toUpperCase() + s.slice(1);
 function okTips(s0, msg) {
-  const tips = [];
-  const t = s0.replace(/^["“(]/, '');
-  if (t[0] && t[0] !== t[0].toUpperCase()) tips.push('Start with a capital letter.');
-  if (!/[.!?"”]$/.test(s0)) tips.push('End your sentence with a period.');
-  return {st: 'ok', msg: [msg].concat(tips).filter(Boolean).join(' ')};
+  return {st: 'ok', msg: msg || ''};
 }
 
 /* I. more . . . than (big = the one that is VERY + adjective, small = the other one) */
@@ -1663,11 +1659,7 @@ function checkQ(raw, it) {
   const s0 = raw.trim();
   if (!s0) return {st: 'empty', msg: 'Write your question first, then press Check.'};
   const w = words(s0).replace(/^(and|so) /, '');
-  if (it.re.test(w)) {
-    if (!/\?\s*$/.test(s0)) return {st: 'almost', msg: 'This is a question, so end it with a question mark (?).'};
-    if (s0[0] !== s0[0].toUpperCase()) return {st: 'almost', msg: 'Start your question with a capital letter.'};
-    return {st: 'ok'};
-  }
+  if (it.re.test(w)) return {st: 'ok'};
   for (const [re, m] of it.fix) if (re.test(w)) return {st: 'bad', msg: m};
   return {st: 'bad', msg: 'Follow the example: You want to know a person’s name → What’s your name?'};
 }
@@ -1755,10 +1747,7 @@ function checkOpt(raw, it) {
   const [st, msg] = it.check(s);
   const gi = grammarIssues(s0);
   if (gi.length) return {st: 'almost', title: st === 'ok' ? 'Good example! Now fix the grammar.' : 'Good start! Fix the grammar too.', msg: gi.join(' ') + (st === 'ok' ? '' : ' ' + typo(msg))};
-  const tips = [];
-  if (s0[0] !== s0[0].toUpperCase() && s0[0] !== '"' && s0[0] !== '“') tips.push('Start with a capital letter.');
-  if (!/[.!?"”]$/.test(s0)) tips.push('End with a period or a question mark.');
-  return {st, msg: typo(msg) + (tips.length ? ' ' + tips.join(' ') : '') + (st === 'ok' ? ' Your teacher will check it too.' : '')};
+  return {st, msg: typo(msg) + (st === 'ok' ? ' Your teacher will check it too.' : '')};
 }
 
 /* ---------- rendering: Section 2, Section 3, You know how to ---------- */

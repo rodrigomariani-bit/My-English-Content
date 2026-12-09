@@ -1769,7 +1769,6 @@ function checkQuest(raw, it) {
   const vfull = it.part ? `${v} ${it.part}` : v;
   const n = ' ' + t.join(' ') + ' ';
   if (t.join(' ') === it.a.join(' ')) {
-    if (it.first && !/^D/.test(s0)) return {st: 'almost', msg: 'This word starts the question. Use a capital letter.'};
     for (const nm of (it.names || [])) if (!new RegExp(`\\b${nm}\\b`).test(s0)) return {st: 'almost', msg: nm === 'I' ? 'Write the word I with a capital letter.' : 'Names start with a capital letter.'};
     return {st: 'ok'};
   }
@@ -1870,10 +1869,7 @@ function checkPicAns(raw, it) {
   if (m) return {st: 'almost', msg: m};
   const gi = grammarIssues(s0);
   if (gi.length) return {st: 'almost', title: 'Nice answer! Now fix the grammar.', msg: gi.join(' ')};
-  const tips = [];
-  if (s0[0] !== s0[0].toUpperCase()) tips.push('Start your sentence with a capital letter.');
-  if (!/[.!]["”]?$/.test(s0)) tips.push('End your sentence with a period.');
-  return {st: 'ok', msg: ['Good answer!'].concat(tips, ['Your teacher will check it too.']).join(' ')};
+  return {st: 'ok', msg: 'Good answer! Your teacher will check it too.'};
 }
 
 /* VI. dialogues: the words in parentheses in the right form (groups of blanks) */
@@ -1966,8 +1962,6 @@ function checkOrigQ(raw, it) {
   if (gi.length) return {st: 'almost', title: 'Nice question! Now fix the grammar.', msg: gi.join(' ')};
   const m = it.check(t);
   if (m) return {st: 'almost', title: 'Good start!', msg: m};
-  if (!/\?$/.test(s0)) return {st: 'almost', title: 'Almost there!', msg: 'This is a question, so end it with a question mark (?).'};
-  if (s0[0] !== s0[0].toUpperCase()) return {st: 'almost', title: 'Almost there!', msg: 'Start your question with a capital letter.'};
   return {st: 'creative', title: 'Creative answer!', msg: 'Your question works with this answer. Your teacher will check it too.'};
 }
 
@@ -1991,10 +1985,7 @@ function checkOpt(raw, it) {
   const [st, msg] = it.check(s);
   const gi = grammarIssues(s0);
   if (gi.length) return {st: 'almost', title: st === 'ok' ? 'Good example! Now fix the grammar.' : 'Good start! Fix the grammar too.', msg: gi.join(' ') + (st === 'ok' ? '' : ' ' + typo(msg))};
-  const tips = [];
-  if (s0[0] !== s0[0].toUpperCase() && s0[0] !== '"' && s0[0] !== '“') tips.push('Start with a capital letter.');
-  if (!/[.!?"”]$/.test(s0)) tips.push('End with a period or a question mark.');
-  return {st, msg: typo(msg) + (tips.length ? ' ' + tips.join(' ') : '') + (st === 'ok' ? ' Your teacher will check it too.' : '')};
+  return {st, msg: typo(msg) + (st === 'ok' ? ' Your teacher will check it too.' : '')};
 }
 
 /* ---------- rendering: Section 3, You know how to ---------- */
