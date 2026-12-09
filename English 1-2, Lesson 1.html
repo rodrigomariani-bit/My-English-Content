@@ -1681,10 +1681,7 @@ function checkOpenL1(raw, it) {
   if (gi.length) return {st: 'almost', title: 'Nice answer! Now fix the grammar.', msg: gi.join(' ')};
   const [st, msg] = it.check(s0.toLowerCase().replace(/[’‘]/g, "'"), s0);
   if (st !== 'ok') return {st, msg};
-  const tips = [];
-  if (s0[0] !== s0[0].toUpperCase()) tips.push('Start with a capital letter.');
-  if (!/[.!?"”]$/.test(s0)) tips.push('End your sentence with a period.');
-  return {st: 'ok', msg: ['Good answer!'].concat(tips, ['Your teacher will check it too.']).join(' ')};
+  return {st: 'ok', msg: 'Good answer! Your teacher will check it too.'};
 }
 
 const P7 = [
@@ -1709,8 +1706,6 @@ function checkQuest(raw, it) {
   if (!s0) return {st: 'empty', msg: 'Write your question first, then press Check.'};
   const w = words(s0);
   if (it.re.test(w)) {
-    if (!/\?\s*$/.test(s0)) return {st: 'almost', msg: 'This is a question, so end it with a question mark (?).'};
-    if (s0[0] !== s0[0].toUpperCase()) return {st: 'almost', msg: 'Start your question with a capital letter.'};
     if (/\bwhats\b/i.test(s0)) return {st: 'almost', msg: 'Don’t forget the apostrophe: What’s.'};
     return {st: 'ok'};
   }
@@ -1723,7 +1718,7 @@ const OPT = [
   {icon: 'icon1', t: '… greet people;', ex: ['Hello, Mr. Jones.', 'Hi, Jessica.', 'Hey, Mary. How are you?'],
     check: s => /\b(hello|hi|hey|good morning|good afternoon|good evening)\b/.test(s) ? ['ok', 'Nice! You greeted a person.'] : ['almost', 'Use hello, hi or hey, like the examples.']},
   {icon: 'icon2', t: '… ask for information;', ex: ['What is your name?', 'Are you OK?', 'Is this your book?', 'Is this City Park?'],
-    check: s => /\?/.test(s) ? ['ok', 'Nice! You asked for information.'] : /^(what|is|are|how|who|where|am)\b/.test(s) ? ['almost', 'Good question! Don’t forget the question mark (?).'] : ['almost', 'Write a question, like “Is this your book?”']},
+    check: s => /\?/.test(s) || /(^|[.,!;:]\s*)(what|is|are|how|who|where|am)\b/.test(s) ? ['ok', 'Nice! You asked for information.'] : ['almost', 'Write a question, like “Is this your book?”']},
   {icon: 'icon3', t: '… give information;', ex: ["My name's Dan Smith.", "I'm OK, thanks.", "Yes, I'm fine.", "I'm new in town.", "That's my basketball."],
     check: s => /\b(my name|i'm|i am|it's|it is|that's|that is|this is|you're|you are)\b/.test(s) ? ['ok', 'Nice! You gave some information.'] : ['almost', 'Give some information about you or a thing, like “My name’s Dan Smith.”']},
   {icon: 'icon4', t: '… apologize;', ex: ['Sorry about your Popsicle<sup>®</sup>.', "Oh, I'm sorry, Mr. Smith."],
@@ -1745,10 +1740,7 @@ function checkOpt(raw, it) {
   const [st, msg] = it.check(s);
   const gi = grammarIssues(s0);
   if (gi.length) return {st: 'almost', title: st === 'ok' ? 'Good example! Now fix the grammar.' : 'Good start! Fix the grammar too.', msg: gi.join(' ') + (st === 'ok' ? '' : ' ' + typo(msg))};
-  const tips = [];
-  if (s0[0] !== s0[0].toUpperCase() && s0[0] !== '"' && s0[0] !== '“') tips.push('Start with a capital letter.');
-  if (!/[.!?"”]$/.test(s0)) tips.push('End with a period or a question mark.');
-  return {st, msg: typo(msg) + (tips.length ? ' ' + tips.join(' ') : '') + (st === 'ok' ? ' Your teacher will check it too.' : '')};
+  return {st, msg: typo(msg) + (st === 'ok' ? ' Your teacher will check it too.' : '')};
 }
 
 /* ---------- rendering: Section 2, You know how to ---------- */
