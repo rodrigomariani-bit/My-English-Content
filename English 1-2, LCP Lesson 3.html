@@ -1160,7 +1160,9 @@ const isText = x => x.list.some(it => it.kind === 'text');
 /* every exercise becomes: list of {id, ans, model, kind: 'pick'|'text', ...}; the renderers and the checker share it */
 const EX = D.ex.map((x, xi) => {
   const id = 'e' + (xi + 1), items = [];
-  if (x.type === 'mc' || x.type === 'pairs') x.items.forEach(it => items.push({kind: 'pick', n: it.n, ans: it.ans, model: it.model, src: it}));
+  if (x.type === 'mc' || x.type === 'pairs' || x.type === 'picmark') x.items.forEach(it => items.push({kind: 'pick', n: it.n, ans: it.ans, model: it.model, src: it}));
+  /* choose TWO (English 4 LCP 2, Exercise V): the answer is the two letters, sorted ("a,d") */
+  else if (x.type === 'mc2') x.items.forEach(it => items.push({kind: 'two', n: it.n, ans: it.ans.slice().sort().join(','), model: false, src: it}));
   else if (x.type === 'choice') x.groups.forEach(g => g.items.forEach(it => items.push({kind: 'pick', n: it.n, ans: it.ans, model: it.model, src: it})));
   else if (x.type === 'assign') x.rows.forEach(r => items.push({kind: 'pick', n: r.label, ans: r.ans, model: !!r.model, src: r}));
   else if (x.type === 'order' && x.typed) x.pics.forEach((p, i) => { const a = x.ans[i]; items.push({kind: 'text', num: true, n: 'picture ' + (x.labels ? x.labels[i] : i + 1), ans: String(a), acc: [String(a), NUMW[a], ORDW[a], a + ORDS[a]], model: x.done.includes(i), src: {pic: p, label: x.labels ? x.labels[i] : ''}}); });
@@ -1207,6 +1209,19 @@ function renderMC(x) {
       <div class="mc-opts two${x.plain ? ' plain' : ''}">${it.src.o.map(([k, t]) => opt(x, it, k, x.plain ? typo(t) : `<b>${k})</b> ${typo(t)}`)).join('')}</div>`;
   return `${model.map(it => `<div class="model-box mc-item" ${itemAttr(x, it)}><div class="model-head">${tagDone('Model')}</div>${body(it)}</div>`).join('')}
     <div class="mc">${rest.map(it => `<div class="mc-item" ${itemAttr(x, it)}><div class="mc-head"><span class="no">${esc(it.n)}.</span></div>${body(it)}</div>`).join('')}</div>`;
+}
+
+/* choose TWO answers for each question */
+function renderMC2(x) {
+  return `<p class="sec-note">Mark <b>TWO</b> answers for each question. To change one, tap it again to unmark it.</p>${renderMC(x)}`;
+}
+
+/* one picture per item; the statements are only heard, so the student marks just the letter */
+function renderPicMark(x) {
+  return `<div class="pic-items three">${x.list.map(it => `<div class="mc-item pic-item" ${itemAttr(x, it)}>
+      <div class="mc-head"><span class="no">${esc(it.n)}.</span></div>
+      ${art(it.src.pic, `Picture ${it.n}`)}
+      <div class="mc-opts abc">${x.letters.map(l => opt(x, it, l, `<b>${esc(l)}</b>`)).join('')}</div></div>`).join('')}</div>`;
 }
 
 /* picture pairs: left half = first letter, right half = second */
@@ -1291,6 +1306,12 @@ function renderFill(x) {
       ${L.map(it => `<div class="frow"><span class="flabel">${esc(it.n)}</span>${blank(x, it, 'xl')}</div>`).join('')}</div>`;
   if (x.layout === 'money') return `<div class="fgrid">${L.map(it => `<div class="fcell"><span class="flabel">${esc(it.n)}</span><span class="money">$ ${blank(x, it, 's')}</span></div>`).join('')}</div>`;
   if (x.layout === 'numbered') return `<div class="fgrid">${L.map(it => `<div class="fcell row"><span class="no">${esc(it.n)}</span>${blank(x, it, 'l')}</div>`).join('')}</div>`;
+  /* column A = the names, column B = pictures with a box for the name under each one */
+  if (x.layout === 'pics') return `<h3 class="gtitle">Column A</h3><div class="clegend">${x.bank.map(b => `<span>${esc(b)}</span>`).join('')}</div>
+      <h3 class="gtitle">Column B</h3><div class="pic-items three">${L.map(it => `<div class="mc-item pic-item" ${itemAttr(x, it)}>
+      <div class="mc-head"><span class="no">${esc(it.n)}.</span></div>
+      ${art(it.src.pic, `Picture ${it.n}`)}
+      <label class="ord-in name-in"><span>Name</span>${blank(x, it, 'l')}</label></div>`).join('')}</div>`;
   if (x.layout === 'tree') {
     const cell = it => `<div class="tnode"><b>${esc(it.n)}</b><span>${esc(it.src.pre)} ${blank(x, it, 'm')}</span></div>`;
     return `<div class="tree"><div class="tlevel four">${L.slice(0, 4).map(cell).join('')}</div>
@@ -1301,135 +1322,140 @@ function renderFill(x) {
   return `<div class="card-text">${x.lines.map(line => `<p>${typo(line).replace(/\{(\d+)\}/g, (m, k) => blank(x, L[+k], 'm'))}</p>`).join('')}</div>`;
 }
 
-const RENDER = {mc: renderMC, pairs: renderPairs, choice: renderChoice, assign: renderAssign, order: renderOrder, fill: renderFill, grid: renderGrid};
+const RENDER = {mc: renderMC, pairs: renderPairs, choice: renderChoice, assign: renderAssign, order: renderOrder, fill: renderFill, grid: renderGrid,
+  picmark: renderPicMark, mc2: renderMC2};
 
 /* ---------- views ---------- */
-/* Since 25/11/2026 (his request): no Check button. The audio already gives the correction, so every answer is saved
-   the moment the student marks it and can't be changed. When all the items of an exercise are answered, the page
-   shows the score and the right and wrong marks. */
+/* 09/12/2026 (his request): the Check button is back in every LCP. The student answers, presses Check, sees the
+   right and wrong ones and can fix them; the score counts the first Check of each exercise.
+   From 25/11 to 09/12 there was no Check: each answer was saved on the first click and couldn't be changed
+   (that engine is in src\_old\app_lock_mode.js). */
 function exView(x) {
   const v = $(`#v-${x.id}`);
-  const how = x.type === 'grid' ? 'mark everything each person can do, then press <b>I’m done</b>'
-    : x.type === 'order' && x.typed ? 'write the numbers' : isText(x) ? 'write your answers (press Enter to save each one)' : 'mark your answers';
-  v.innerHTML = `<div class="sec-head">${x.sect ? `<p class="kicker">${esc(x.sect)}</p>` : ''}<h1>Exercise ${x.r}</h1><p>Your teacher will play the recording. Listen and ${how}. <b>Each answer is saved as soon as you give it, and you can’t change it.</b></p></div>
+  const how = x.type === 'grid' ? 'mark everything each person can do' : x.type === 'order' && x.typed ? 'write the numbers' : isText(x) ? 'write your answers' : 'mark your answers';
+  v.innerHTML = `<div class="sec-head">${x.sect ? `<p class="kicker">${esc(x.sect)}</p>` : ''}<h1>Exercise ${x.r}</h1><p>Your teacher will play the recording. Listen, ${how}, and then press <b>Check</b>.</p></div>
     <article class="ex" id="ex-${x.id}"><h2><span class="rn">${x.r}.</span>${typo(x.instr)}</h2>
       ${RENDER[x.type](x)}
       <div class="fb" role="status" hidden></div>
-      <div class="group-actions lock-status"><span class="saved-note" data-saved="${x.id}"></span>${x.type === 'grid' ? `<button class="btn btn-primary" data-act="done" data-x="${x.id}">I’m done</button>` : ''}</div>
+      <div class="group-actions"><button class="btn btn-primary" data-act="check" data-x="${x.id}">Check</button><span class="listen-note">${ICON.ear}Need to hear it again? Ask your teacher.</span></div>
     </article>`;
   restoreEx(x);
 }
 
-/* ---------- answering: saved on the first answer ---------- */
+/* ---------- answering and checking ---------- */
 const exById = id => EX.find(x => x.id === id);
-/* an item is answered (and locked) when: pick = an option was chosen; text = the value was saved; set = the exercise was closed with I'm done */
-function answered(x, st, it) {
-  if (it.kind === 'pick') return !!(st.sel && st.sel[it.i]);
-  if (it.kind === 'text') return !!(st.lock && st.lock[it.i]);
-  if (it.kind === 'set') return !!st.closed;
-  return false;
-}
+const parts = v => String(v || '').split(',').filter(Boolean);
 function paint(x) {
   const st = state.it[x.id] || {}, sel = st.sel || {}, marks = st.marks || {};
   x.list.forEach(it => {
     if (it.model) return;
     const el = $(`.mc-item[data-x="${x.id}"][data-i="${it.i}"], .blank[data-x="${x.id}"][data-i="${it.i}"]`);
     if (!el) return;
-    const done = answered(x, st, it);
-    if (it.kind === 'pick') $$('[data-act="pick"]', el).forEach(b => { const on = sel[it.i] === b.dataset.v; b.setAttribute('aria-pressed', String(on)); b.classList.toggle('dimmed', done && !on); b.setAttribute('aria-disabled', String(done)); });
-    if (it.kind === 'set') { const on = String(sel[it.i] || '').split(',').filter(Boolean); $$('[data-act="toggle"]', el).forEach(b => { b.setAttribute('aria-pressed', String(on.includes(b.dataset.v))); b.setAttribute('aria-disabled', String(done)); }); }
-    if (it.kind === 'text') { const inp = $(`input[data-x="${x.id}"][data-i="${it.i}"]`); if (inp) inp.readOnly = done; }
-    el.classList.toggle('locked', done);
+    if (it.kind === 'pick') $$('[data-act="pick"]', el).forEach(b => b.setAttribute('aria-pressed', String(sel[it.i] === b.dataset.v)));
+    if (it.kind === 'two' || it.kind === 'set') { const on = parts(sel[it.i]); $$('[data-act="pick"], [data-act="toggle"]', el).forEach(b => b.setAttribute('aria-pressed', String(on.includes(b.dataset.v)))); }
     el.classList.remove('ok', 'bad');
     if (marks[it.i]) el.classList.add(marks[it.i]);
     /* a typed box inside a picture card gets the colour too */
     const bl = $(`.blank[data-x="${x.id}"][data-i="${it.i}"]`);
-    if (bl && bl !== el) { bl.classList.remove('ok', 'bad'); bl.classList.toggle('locked', done); if (marks[it.i]) bl.classList.add(marks[it.i]); }
+    if (bl && bl !== el) { bl.classList.remove('ok', 'bad'); if (marks[it.i]) bl.classList.add(marks[it.i]); }
   });
-  const open = x.list.filter(it => !it.model), n = open.filter(it => answered(x, st, it)).length;
-  const note = $(`[data-saved="${x.id}"]`);
-  if (note) note.innerHTML = st.st ? '' : `${ICON.lock}<span>${n ? `${n} of ${open.length} answers saved.` : 'Your answers are saved as you go.'}</span>`;
 }
-let lockToast = false;
-function saved() { if (!lockToast) { lockToast = true; toast('Answer saved. It can’t be changed.'); } }
+/* a changed answer loses its old mark until the next Check */
+function unmark(xid, i) { const st = ist(xid); if (st.marks) delete st.marks[i]; }
 function toggle(xid, i, v) {
   const st = ist(xid);
-  if (st.closed) { toast('This exercise is closed. Your answers are saved.'); return; }
   st.sel = st.sel || {};
-  const on = new Set(String(st.sel[i] || '').split(',').filter(Boolean));
+  const on = new Set(parts(st.sel[i]));
   if (on.has(v)) on.delete(v); else on.add(v);
   st.sel[i] = Array.from(on).map(Number).sort((a, b) => a - b).join(',');
+  unmark(xid, i);
   paint(exById(xid)); save();
 }
 function choose(xid, i, v) {
-  const st = ist(xid);
+  const st = ist(xid), x = exById(xid), it = x.list[i];
   st.sel = st.sel || {};
-  if (st.sel[i]) { toast('This answer is already saved. You can’t change it.'); return; }
-  st.sel[i] = v;
-  saved();
-  paint(exById(xid)); evaluate(xid); save();
+  if (it && it.kind === 'two') {
+    const on = parts(st.sel[i]), k = on.indexOf(v);
+    if (k >= 0) on.splice(k, 1);
+    else if (on.length >= 2) { toast('Mark only TWO answers. Tap one of them to unmark it.'); return; }
+    else on.push(v);
+    st.sel[i] = on.sort().join(',');
+  } else st.sel[i] = v;
+  unmark(xid, i);
+  paint(x); save();
 }
-/* typed answers are saved when the student leaves the box or presses Enter (a single-digit picture number is saved right away) */
-function commitText(inp) {
-  const x = exById(inp.dataset.x), i = +inp.dataset.i, st = ist(x.id);
-  st.lock = st.lock || {};
-  if (st.lock[i] || !inp.value.trim()) return;
-  st.vals = st.vals || [];
-  st.vals[i] = inp.value;
-  st.lock[i] = true;
-  saved();
-  paint(x); evaluate(x.id); save();
+/* a picture number typed as 4, four, fourth or 4th */
+function numOf(raw, max) {
+  const v = norm(raw);
+  for (let k = 1; k <= max; k++) if ([String(k), NUMW[k], ORDW[k], k + ORDS[k]].includes(v)) return k;
+  return null;
 }
-function closeGrid(xid) {
-  const st = ist(xid);
-  if (st.closed) return;
-  st.closed = true;
-  paint(exById(xid)); evaluate(xid); save();
-}
+/* typed answers: norm() ignores capital letters and the full stop (or ! ? , ; :) at the end, so "paris" = "Paris." */
 function textOk(it, raw) {
   const v = norm(raw);
   if (!v) return {ok: false, empty: true};
   if (it.acc.map(norm).includes(v)) return {ok: true};
-  if (it.kw && it.kw.every(k => new RegExp('\\b' + k + '\\b').test(v))) return {ok: true};
+  if (it.kw && it.kw.every(k => new RegExp('\\b' + norm(k) + '\\b').test(v))) return {ok: true};
   const digits = /^[\d$.,\s]+$/.test(v);
   const close = !digits && it.acc.map(norm).some(a => { const d = lev(v, a); return a.length >= 4 && d > 0 && d <= (a.length >= 7 ? 2 : 1); });
   return {ok: false, close};
 }
-/* when every item is answered: score it once, show the marks and the result (nothing can be changed after) */
-function resultFb(x, st) {
-  const fb = $(`#ex-${x.id} > .fb`);
-  if (!fb || !st.st) return;
-  if (st.score === x.total) showFb(fb, 'ok', fbTitle('ok', pick([`All ${x.total} correct!`, 'Perfect! All correct.', `Excellent! ${x.total} out of ${x.total}.`])));
-  else showFb(fb, 'bad', fbTitle('bad', `${st.score} of ${x.total} right.`) + '<p>The ones in red were wrong. Your answers are saved, and your teacher will see them.</p>');
-}
-function evaluate(xid) {
-  const x = exById(xid), st = ist(xid);
-  if (st.st) return;
+const itName = it => it.n.replace(/\.$/, '');
+function check(xid) {
+  const x = exById(xid), st = ist(xid), fb = $(`#ex-${xid} > .fb`);
+  st.sel = st.sel || {};
+  if (isText(x)) st.vals = x.list.map(it => { const inp = $(`input[data-x="${xid}"][data-i="${it.i}"]`); return inp ? inp.value : ((st.vals || [])[it.i] || ''); });
+  const value = it => it.kind === 'text' ? (st.vals[it.i] || '') : (st.sel[it.i] || '');
   const open = x.list.filter(it => !it.model);
-  if (!open.every(it => answered(x, st, it))) return;
+  /* a grid column may have no box ticked on purpose, so a grid counts as answered once anything in it is ticked */
+  const has = it => String(value(it)).trim() !== '';
+  if (!open.some(has)) { showFb(fb, 'info', fbTitle('info', isText(x) ? 'Write your answers first, then press Check.' : 'Mark your answers first, then press Check.')); save(); return; }
+  const isAnswered = it => it.kind === 'set' || has(it);
+  const answered = open.filter(isAnswered).length;
+  st.tries = (st.tries || 0) + 1;
   st.marks = {};
   let right = 0;
+  const close = [], half = [];
   open.forEach(it => {
-    const val = it.kind === 'text' ? ((st.vals || [])[it.i] || '') : ((st.sel || {})[it.i] || '');
-    const ok = it.kind === 'text' ? textOk(it, val).ok : val === it.ans;
+    if (!isAnswered(it)) return;
+    const val = value(it);
+    let ok;
+    if (it.kind === 'text') { const r = textOk(it, val); ok = r.ok; if (!ok && r.close) close.push(it); }
+    else { ok = val === it.ans; if (!ok && it.kind === 'two' && parts(val).length < 2) half.push(it); }
     st.marks[it.i] = ok ? 'ok' : 'bad';
     if (ok) right++;
   });
-  st.score = right; st.total = x.total; st.firstScore = right; st.tries = 1;
-  st.st = right === x.total ? 'ok' : 'bad';
-  paint(x); resultFb(x, st);
-  if (st.st === 'ok') burst($(`#ex-${x.id} > .fb`));
+  st.score = right; st.total = x.total;
+  if (st.firstScore === undefined) st.firstScore = right;
+  paint(x);
+  if (right === x.total) {
+    st.st = 'ok';
+    showFb(fb, 'ok', fbTitle('ok', st.tries === 1 ? pick([`All ${right} correct!`, 'Perfect! All correct.', `Excellent! ${right} out of ${right}.`]) : 'All correct now. Nice work fixing them!'));
+    burst(fb);
+  } else {
+    st.st = 'bad';
+    const tips = [];
+    if (answered < x.total) tips.push(`Answer every item. ${x.total - answered} still empty.`);
+    if (half.length) tips.push(`Mark TWO answers in ${half.map(itName).join(', ')}.`);
+    if (x.type === 'order' && x.typed) {
+      const max = x.pics.length, nums = open.filter(has).map(it => numOf(value(it), max));
+      if (nums.some(k => k === null)) tips.push(`Use only the numbers 1 to ${max}.`);
+      const seen = nums.filter(k => k !== null);
+      if (new Set(seen).size < seen.length) tips.push('Each number goes under only one picture.');
+    } else if (close.length) tips.push(`So close! Check the spelling of ${close.map(itName).join(', ')}.`);
+    if (right + close.length + half.length < answered) tips.push(isText(x) ? 'Ask your teacher to play the recording again and listen for the ones in red.' : 'Ask your teacher to play the recording again and listen to the ones in red.');
+    showFb(fb, 'bad', fbTitle('bad', `${right} of ${x.total} right.`) + `<ul>${tips.map(t => `<li>${esc(t)}</li>`).join('')}</ul>`);
+  }
+  save();
 }
 function restoreEx(x) {
   const st = state.it[x.id];
   if (!st) return;
-  /* pages saved before 25/11/2026: a typed answer that was already checked counts as saved */
-  if (isText(x) && st.vals && st.firstScore !== undefined && !st.lock) { st.lock = {}; x.list.forEach(it => { if ((st.vals[it.i] || '').trim()) st.lock[it.i] = true; }); }
-  if (x.type === 'grid' && st.firstScore !== undefined) st.closed = true;
   if (isText(x) && st.vals) x.list.forEach(it => { const inp = $(`input[data-x="${x.id}"][data-i="${it.i}"]`); if (inp) inp.value = st.vals[it.i] || ''; });
-  if (st.st && st.marks && Object.keys(st.marks).length < x.total) delete st.st;   /* old partial checks: score again when complete */
   paint(x);
-  if (st.st) resultFb(x, st); else evaluate(x.id);
+  const fb = $(`#ex-${x.id} > .fb`);
+  if (st.st === 'ok') showFb(fb, 'ok', fbTitle('ok', 'All correct!'));
+  else if (st.st === 'bad' && st.score !== undefined) showFb(fb, 'bad', fbTitle('bad', `${st.score} of ${x.total} right.`) + '<p>Fix the ones in red and press Check again.</p>');
 }
 
 /* ---------- results ---------- */
@@ -1446,9 +1472,9 @@ function renderResults() {
   const row = (title, n, total, detail) => `<div class="res-row"><h3>${title}</h3><span class="n">${n}/${total}</span><div class="bar"><i style="width:${total ? Math.round(100 * n / total) : 0}%"></i></div>${detail ? `<p class="detail" style="margin:0">${detail}</p>` : ''}</div>`;
   const left = EX.length - t.checked;
   $('#v-results').innerHTML = `<div class="sec-head"><h1>My results</h1><p>${state.name ? esc(state.name) : 'Write your name at the top of the page.'}${state.cls ? ` · Class No. ${esc(state.cls)}` : ''}</p></div>
-  <article class="ex"><p class="sec-note">Each answer is saved as soon as you give it, so your score shows the answers you gave while you listened.</p><div class="res">
-    ${t.p.map(r => row(`Exercise ${r.x.r}`, r.first || 0, r.x.total, r.done ? '' : 'Not finished yet.')).join('')}
-  </div><p class="total">Score: <b>${t.first}/${TOTAL}</b>${left ? ` <span>(${left} exercise${left > 1 ? 's' : ''} not finished yet)</span>` : ''}</p></article>
+  <article class="ex"><p class="sec-note">Your score counts your answers on the <b>first Check</b> of each exercise. Fixing your mistakes afterwards is great practice, but it doesn’t change your score.</p><div class="res">
+    ${t.p.map(r => row(`Exercise ${r.x.r}`, r.first || 0, r.x.total, r.done ? (r.now > r.first ? `Now ${r.now}/${r.x.total} after your corrections.` : '') : 'Not checked yet.')).join('')}
+  </div><p class="total">Score: <b>${t.first}/${TOTAL}</b> on the first check${left ? ` <span>(${left} exercise${left > 1 ? 's' : ''} not checked yet)</span>` : ''}</p></article>
   <article class="ex send-card"><h2>Send your answers to your teacher</h2>
     <p class="send-note">Finished all the exercises? Send your answers now. Your teacher sees your score and all your answers. Write your name and class number at the top of the page first.</p>
     <div class="res-actions"><button class="btn btn-primary" data-act="send">Send to my teacher</button><button class="btn btn-ghost" data-act="copy">Copy my answers</button></div>
@@ -1463,14 +1489,15 @@ function report() {
   const L = [];
   L.push(`${COURSE.toUpperCase()} · LCP LESSON ${N} (Listening Comprehension Practice)`);
   L.push(`Name: ${state.name || '-'}   Class No.: ${state.cls || '-'}`);
-  L.push(`Score: ${t.first}/${TOTAL} (answers saved as the student gave them)`);
+  L.push(`Score on the first check: ${t.first}/${TOTAL}   After corrections: ${t.now}/${TOTAL}`);
   EX.forEach(x => {
     const s = state.it[x.id] || {};
-    L.push('', `EXERCISE ${x.r}: ${s.firstScore !== undefined ? `${s.firstScore}/${x.total}` : 'not finished'}`);
+    L.push('', `EXERCISE ${x.r}: ${s.firstScore !== undefined ? `${s.firstScore}/${x.total} on the first check, ${s.score || 0}/${x.total} now` : 'not checked'}`);
     const parts = x.list.filter(it => !it.model).map(it => {
       const v = isText(x) ? ((s.vals || [])[it.i] || '').trim() : ((s.sel || {})[it.i] || '');
       let shown = v === 'none' ? x.none : v;
       if (v && it.kind === 'set') shown = v.split(',').map(r => x.rows[+r]).join(', ');
+      else if (v && it.kind === 'two') shown = v.split(',').map(l => `${l} (${(it.src.o.find(o => o[0] === l) || [l, ''])[1]})`).join(' and ');
       else if (v && x.plain) shown = (it.src.o.find(o => o[0] === v) || [v, v])[1];
       const wrong = v && (s.marks || {})[it.i] === 'bad' ? ' (x)' : '';
       return `${it.n.replace(/\.$/, '')}: ${shown || '_'}${wrong}`;
@@ -1479,13 +1506,7 @@ function report() {
   });
   return L.join('\n');
 }
-const SEND_CARD = () => `<article class="ex send-card"><h2>Send your answers to your teacher</h2>
-  <p class="send-note">Finished this exercise? Send your answers now. Your teacher sees your score and all your answers so far. Write your name and class number at the top of the page first.</p>
-  <div class="res-actions"><button class="btn btn-primary" data-act="send">Send to my teacher</button><button class="btn btn-ghost" data-act="goto-results">See my results</button></div>
-  <div class="fb" role="status"${state.sentAt ? '' : ' hidden'}>${state.sentAt ? fbTitle('ok', `Last sent on ${esc(new Date(state.sentAt).toLocaleString())}.`) : ''}</div></article>`;
-function ensureSendCards() { return; /* 01/12/2026: the send card is only in My results, at the end */
-  $$('.view').forEach(v => { if (v.dataset.view !== 'results' && !$(':scope > .send-card', v)) v.insertAdjacentHTML('beforeend', SEND_CARD()); });
-}
+// 01/12/2026, his request: the "Send to my teacher" card only at the end of the activity (in My results), not after every exercise
 async function sendAnswers(btn) {
   const card = btn.closest('.send-card');
   const fb = card ? $('.fb', card) : $('#send-fb');
@@ -1503,7 +1524,7 @@ async function sendAnswers(btn) {
   }
   const t = tally();
   const data = {_subject: `${COURSE}, LCP Lesson ${N}: ${name} (Class No. ${cls})`, name, class_no: cls, score_first_check: `${t.first}/${TOTAL}`, answers: report()};
-  EX.forEach(x => { const s = state.it[x.id] || {}; data[`exercise_${x.r}`] = s.firstScore !== undefined ? `${s.firstScore}/${x.total}` : 'not finished'; });
+  EX.forEach(x => { const s = state.it[x.id] || {}; data[`exercise_${x.r}`] = s.firstScore !== undefined ? `${s.firstScore}/${x.total}` : 'not checked'; });
   btn.disabled = true;
   showFb(fb, 'info', fbTitle('info', 'Sending…'));
   try {
@@ -1538,7 +1559,7 @@ function showTab(tab, scroll) {
 }
 
 /* ---------- events ---------- */
-function renderAll() { EX.forEach(exView); ensureSendCards(); }
+function renderAll() { EX.forEach(exView); }
 function setupEvents() {
   $('.tabs').addEventListener('click', e => { const b = e.target.closest('.tab'); if (b) showTab(b.dataset.tab, true); });
   $('.tabs').addEventListener('keydown', e => {
@@ -1558,7 +1579,7 @@ function setupEvents() {
     const act = b.dataset.act, d = b.dataset;
     if (act === 'pick') choose(d.x, +d.i, d.v);
     else if (act === 'toggle') toggle(d.x, +d.i, d.v);
-    else if (act === 'done') closeGrid(d.x);
+    else if (act === 'check') check(d.x);
     else if (act === 'send') sendAnswers(b);
     else if (act === 'goto-results') showTab('results', true);
     else if (act === 'copy') {
@@ -1578,45 +1599,23 @@ function setupEvents() {
   main.addEventListener('input', e => {
     const inp = e.target;
     if (!inp.matches('input[data-x]') || inp.readOnly) return;
-    const st = ist(inp.dataset.x), x = exById(inp.dataset.x);
-    if (st.lock && st.lock[+inp.dataset.i]) return;
+    const st = ist(inp.dataset.x), i = +inp.dataset.i;
     st.vals = st.vals || [];
-    st.vals[+inp.dataset.i] = inp.value;
+    st.vals[i] = inp.value;
+    unmark(inp.dataset.x, i);
+    [inp.closest('.blank'), inp.closest('.mc-item')].forEach(el => { if (el) el.classList.remove('ok', 'bad'); });
     save();
-    /* a picture number (one digit) is saved as soon as it is typed */
-    const it = x.list[+inp.dataset.i];
-    if (it && it.num && x.list.length < 10 && /^\d$/.test(inp.value.trim())) commitText(inp);
   });
-  main.addEventListener('change', e => { if (e.target.matches('input[data-x]') && !e.target.readOnly) commitText(e.target); });
+  /* Enter goes to the next box; on the last box it checks the exercise */
   main.addEventListener('keydown', e => {
     if (e.key !== 'Enter' || !e.target.matches('input[data-x]')) return;
     e.preventDefault();
-    if (!e.target.readOnly) commitText(e.target);
-    const ins = $$(`input[data-x="${e.target.dataset.x}"]`), at = ins.indexOf(e.target);
-    const next = ins.slice(at + 1).find(el => !el.readOnly);
-    if (next) next.focus(); else e.target.blur();
+    const ins = $$(`input[data-x="${e.target.dataset.x}"]`).filter(el => !el.disabled), at = ins.indexOf(e.target);
+    if (at < ins.length - 1) ins[at + 1].focus(); else check(e.target.dataset.x);
   });
-}
-/* look of saved answers (kept here so every LCP generator gets it without touching its CSS) */
-function lockStyles() {
-  const s = document.createElement('style');
-  s.textContent = `.mc-opt.dimmed{opacity:.45;filter:grayscale(.4)}
-.mc-opt[aria-disabled="true"]{cursor:default}
-.mc-opt[aria-disabled="true"]:hover{border-color:var(--line)}
-.mc-opt[aria-disabled="true"][aria-pressed="true"]:hover{border-color:var(--sec)}
-.mc-item.locked .mc-opt[aria-pressed="true"],.mc-item.locked .mc-opt[aria-pressed="true"] .bx{transition:none}
-.locked input.bl[readonly],.blank.locked input.bl[readonly]{background:var(--sec-soft);border-color:var(--sec);border-bottom-color:var(--sec);color:var(--sec-ink);cursor:default}
-.blank.ok input.bl[readonly]{background:var(--ok-soft);border-color:var(--ok);color:var(--ok-ink)}
-.blank.bad input.bl[readonly]{background:var(--bad-soft);border-color:var(--bad);color:var(--bad-ink)}
-.lock-status{align-items:center}
-.saved-note{display:inline-flex;align-items:center;gap:7px;color:var(--muted);font-size:13.5px;font-weight:700}
-.saved-note:empty{display:none}
-.saved-note svg{flex:0 0 auto;color:var(--sec-ink)}`;
-  document.head.appendChild(s);
 }
 
 /* ---------- init ---------- */
-lockStyles();
 renderAll();
 setupEvents();
 const h = (location.hash || '').slice(1);
