@@ -1787,13 +1787,8 @@ function checkSentence(raw, item) {
   for (const a of item.a) {
     const txt = a.t || a;
     if (toks(txt).join(' ') === t.join(' ')) {
-      const want = txt.trim().slice(-1);
-      if (s[0] !== s[0].toUpperCase()) return {st: 'almost', msg: 'Start your sentence with a capital letter.'};
       for (const nm of (item.names || [])) if (new RegExp(`\\b${nm.toLowerCase()}\\b`).test(s)) return {st: 'almost', msg: 'Names start with a capital letter.'};
       if (/(^|\s)i(\s|'|’)/.test(s)) return {st: 'almost', msg: 'Write the word I with a capital letter.'};
-      const end = s.slice(-1);
-      if (want === '?' && end !== '?') return {st: 'almost', msg: 'This is a question, so end it with a question mark (?).'};
-      if (want === '.' && !/[.!]/.test(end)) return {st: 'almost', msg: 'End your sentence with a period (.).'};
       if (a.almost) return {st: 'almost', msg: a.almost};
       return {st: 'ok'};
     }
@@ -1898,11 +1893,8 @@ function checkShort(raw, it) {
   }
   const af = it.after ? it.after(sb) : '';
   if (af) return {st: 'almost', msg: af};
-  const bt = b.trim();
-  if (bt && bt[0] !== bt[0].toUpperCase()) return {st: 'almost', msg: 'Start the new sentence with a capital letter.'};
   const gi = grammarIssues(s0);
   if (gi.length) return {st: 'almost', msg: gi.join(' ')};
-  if (!/[.!]$/.test(s0)) return {st: 'ok', tip: 'Tip: end your sentence with a period.'};
   return {st: 'ok'};
 }
 
@@ -1932,7 +1924,6 @@ function checkPron(raw, it, box) {
   if (v !== it.a) return {st: 'bad', msg: it.wrong, blankOk: false};
   if (!hasBox) return {st: 'bad', msg: 'Good word! Now check the correct box.', blankOk: true};
   if (box !== it.box) return {st: 'bad', msg: 'The word is right, but check the box again. Where is the pronoun: before a verb, after a verb or a preposition, or before a noun?', blankOk: true, boxOk: false};
-  if (it.cap && !/^S/.test(raw.trim())) return {st: 'almost', msg: 'This word starts the sentence. Use a capital letter.', blankOk: true, boxOk: true};
   return {st: 'ok', blankOk: true, boxOk: true};
 }
 
@@ -1964,8 +1955,6 @@ function checkOrigQ(raw, it) {
   if (gi.length) return {st: 'almost', title: 'Nice question! Now fix the grammar.', msg: gi.join(' ')};
   const m = it.check(t);
   if (m) return {st: 'almost', title: 'Good start!', msg: m};
-  if (!/\?$/.test(s0)) return {st: 'almost', title: 'Almost there!', msg: 'This is a question, so end it with a question mark (?).'};
-  if (s0[0] !== s0[0].toUpperCase()) return {st: 'almost', title: 'Almost there!', msg: 'Start your question with a capital letter.'};
   return {st: 'creative', title: 'Creative answer!', msg: 'Your question works with this answer. Your teacher will check it too.'};
 }
 
@@ -1989,10 +1978,7 @@ function checkOpt(raw, it) {
   const [st, msg] = it.check(s);
   const gi = grammarIssues(s0);
   if (gi.length) return {st: 'almost', title: st === 'ok' ? 'Good example! Now fix the grammar.' : 'Good start! Fix the grammar too.', msg: gi.join(' ') + (st === 'ok' ? '' : ' ' + typo(msg))};
-  const tips = [];
-  if (s0[0] !== s0[0].toUpperCase() && s0[0] !== '"' && s0[0] !== '“') tips.push('Start with a capital letter.');
-  if (!/[.!?"”]$/.test(s0)) tips.push('End with a period or a question mark.');
-  return {st, msg: typo(msg) + (tips.length ? ' ' + tips.join(' ') : '') + (st === 'ok' ? ' Your teacher will check it too.' : '')};
+  return {st, msg: typo(msg) + (st === 'ok' ? ' Your teacher will check it too.' : '')};
 }
 
 /* ---------- rendering: Section 3, You know how to ---------- */

@@ -1728,10 +1728,7 @@ function checkSent(raw, it) {
   if (!s0) return {st: 'empty', msg: 'Write your answer first, then press Check.'};
   const [st, msg] = it.check(words(s0));
   if (st !== 'ok') return {st, msg};
-  const tips = [];
-  if (s0[0] !== s0[0].toUpperCase()) tips.push('Tip: start your sentence with a capital letter.');
-  if (!/[.!]$/.test(s0)) tips.push('Tip: end your sentence with a period.');
-  return {st: 'ok', msg: tips.join(' ')};
+  return {st: 'ok', msg: ''};
 }
 
 /* IV. a question with the words given + short answers with yes and no */
@@ -1771,10 +1768,7 @@ function pronounMsg(it, w) {
 }
 function qCheck(it, t) {
   const w = words(t);
-  if (w === it.q) {
-    if (!/\?["”]?\s*$/.test(t)) return 'This is a question, so end it with a question mark (?).';
-    return '';
-  }
+  if (w === it.q) return '';
   const rest = it.q.split(' ').slice(1).join(' ');
   const subj = words(it.cue[0]), comp = words(it.cue[1]);
   if (w === `${subj} ${it.be} ${comp}`) return 'This is a statement. To make a question with to be, put the verb first.';
@@ -1862,25 +1856,22 @@ function checkTalk(raw, it) {
   const gi = grammarIssues(s0);
   if (gi.length) return {st: 'almost', title: st === 'ok' ? 'Good answer! Now fix the grammar.' : 'Good start! Fix the grammar too.', msg: gi.join(' ') + (st === 'ok' ? '' : ' ' + typo(msg))};
   if (st !== 'ok') return {st, msg: typo(msg)};
-  const tips = [];
-  if (s0[0] !== s0[0].toUpperCase() && s0[0] !== '"' && s0[0] !== '“') tips.push('Start with a capital letter.');
-  if (!/[.!?"”]$/.test(s0)) tips.push('End with a period, an exclamation mark or a question mark.');
-  return {st: 'ok', msg: [typo(msg)].concat(tips, ['Your teacher will check it too.']).join(' ')};
+  return {st: 'ok', msg: typo(msg) + ' Your teacher will check it too.'};
 }
 
 /* ---------- content: You know how to... ---------- */
 const JOBS = 'coach|teacher|doctor|student|nurse|engineer|lawyer|driver|police officer|policeman|policewoman|officer|cook|chef|singer|actor|actress|dentist|farmer|waiter|waitress|pilot|manager|secretary|mechanic|artist|writer|player|journalist|programmer|architect|businessman|businesswoman|salesman|saleswoman|salesperson|cashier|firefighter|musician|scientist|vet|accountant|banker|designer|photographer|plumber|electrician|carpenter|soldier|judge|baker|barber|hairdresser|receptionist|clerk|worker|boss|professor|principal|dancer|athlete|builder|gardener|housewife|lawyer|psychologist|translator|youtuber|influencer|tutor|coordinator|director|president|veterinarian|pharmacist|physiotherapist|caregiver|babysitter|guide|model';
 const OPT = [
   {icon: 'icon1', t: '… offer assistance;', ex: ['Hey, Mike. Are you all right?', 'Is she OK?'],
-    check: s => /\b(all right|alright|ok|okay|o\.k|well|fine|good)\b/.test(s) && /\?/.test(s) ? ['ok', 'Nice! You offered help to a person.']
+    check: s => /\b(all right|alright|ok|okay|o\.k|well|fine|good)\b/.test(s) && (/\?/.test(s) || /(^|[.,!;:]\s*)(are|is)\b/.test(s)) ? ['ok', 'Nice! You offered help to a person.']
       : /\b(can i help|do you need help|need help|help you)\b/.test(s) ? ['ok', 'Nice! You offered help to a person.']
-      : /^(are|is)\b/.test(s) ? ['almost', 'Good question! Don’t forget the question mark (?).'] : ['almost', 'Ask a person if he or she is OK, like the examples.']},
+      : ['almost', 'Ask a person if he or she is OK, like the examples.']},
   {icon: 'icon2', t: '… give personal information;', ex: ["I'm good.", "I'm not well today.", "I'm here on vacation.", "I'm from the U.S."],
     check: s => /\b(i'm|i am|my name|my)\b/.test(s) ? ['ok', 'Nice! You gave some information about you.'] : ['almost', 'Give some information about you, like “I’m from the U.S.”']},
   {icon: 'icon3', t: '… greet, introduce, and welcome people;', ex: ["Hi, I'm Phil.", 'This is my friend Jacques.', 'Come in.', 'Come on in.'],
     check: s => /\b(hi|hello|hey|good morning|good afternoon|good evening|this is|meet|come in|come on in|welcome|nice to meet you|i'm|i am|my name)\b/.test(s) ? ['ok', 'Nice! You greeted, introduced or welcomed a person.'] : ['almost', 'Greet, introduce or welcome a person, like the examples: Hi… / This is… / Come in.']},
   {icon: 'icon4', t: '… ask for and give general information;', ex: ['Is Vince home?', 'Who is Harold?', 'This is embarrassing.', 'Larry is in the kitchen.'],
-    check: s => /\?/.test(s) || /\b(is|are|am|isn't|aren't|'s|'re|'m)\b/.test(s) ? ['ok', 'Nice! You asked for or gave some information.'] : ['almost', 'Ask a question or give some information, like the examples.']},
+    check: s => /\?/.test(s) || /(^|[.,!;:]\s*)(what|who|where|when|why|how|which|do|does|did)\b/.test(s) || /\b(is|are|am|isn't|aren't|'s|'re|'m)\b/.test(s) ? ['ok', 'Nice! You asked for or gave some information.'] : ['almost', 'Ask a question or give some information, like the examples.']},
   {icon: 'icon5', t: '… describe relationships;', ex: ['This is my boyfriend, Jim.', "That's my sister."],
     check: s => /\b(friends?|boyfriend|girlfriend|sisters?|brothers?|mother|father|mom|mum|dad|parents?|rival|wife|husband|sons?|daughters?|cousins?|grandmother|grandfather|grandma|grandpa|aunt|uncle|classmates?|family|neighbou?r|teacher|coach|partner|fianc[eé]e?)\b/.test(s) ? ['ok', 'Nice! You described a relationship.'] : ['almost', 'Say who a person is for you, like “That’s my sister.”']},
   {icon: 'icon6', t: '… talk about what people do for a living.', ex: ['"Is he a basketball coach?" "No, he\'s a football coach."', 'Mr. Evans is an English teacher.'],
@@ -1894,10 +1885,7 @@ function checkOpt(raw, it) {
   const [st, msg] = it.check(s);
   const gi = grammarIssues(s0);
   if (gi.length) return {st: 'almost', title: st === 'ok' ? 'Good example! Now fix the grammar.' : 'Good start! Fix the grammar too.', msg: gi.join(' ') + (st === 'ok' ? '' : ' ' + typo(msg))};
-  const tips = [];
-  if (s0[0] !== s0[0].toUpperCase() && s0[0] !== '"' && s0[0] !== '“') tips.push('Start with a capital letter.');
-  if (!/[.!?"”]$/.test(s0)) tips.push('End with a period or a question mark.');
-  return {st, msg: typo(msg) + (tips.length ? ' ' + tips.join(' ') : '') + (st === 'ok' ? ' Your teacher will check it too.' : '')};
+  return {st, msg: typo(msg) + (st === 'ok' ? ' Your teacher will check it too.' : '')};
 }
 
 /* ---------- rendering: Section 2, You know how to ---------- */

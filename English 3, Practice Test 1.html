@@ -1515,8 +1515,6 @@ function checkOpen(raw, it) {
   const gi = grammarIssues(s0);
   if (gi.length) return {st: 'almost', title: st === 'ok' ? 'Good answer! Now fix the grammar.' : 'Good start! Fix the grammar too.', msg: gi.join(' ') + (st === 'ok' ? '' : ' ' + typo(msg))};
   const tips = [];
-  if (s0[0] !== s0[0].toUpperCase()) tips.push('Start with a capital letter.');
-  if (!/[.!?"”]$/.test(s0)) tips.push('End your sentence with a period.');
   return {st, msg: typo(msg) + (tips.length ? ' ' + tips.join(' ') : '') + (st === 'ok' ? ' Your teacher will check it too.' : '')};
 }
 const INPUT_ATTRS = 'autocomplete="off" autocorrect="off" spellcheck="false" enterkeyhint="done"';
