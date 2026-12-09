@@ -1190,37 +1190,21 @@ function paras(list, blanks, pfx) {
     return `<p${cls.length ? ` class="${cls.join(' ')}"` : ''}>${h}</p>`;
   }).join('');
 }
-function runGroup(root, blanks, st, opt) {
-  const els = $$('.blank', root), fb = $(':scope > .fb', root);
-  const vals = els.map(el => $('input', el).value);
-  st.vals = vals.slice();
-  if (vals.every(v => !String(v).trim())) { showFb(fb, 'info', fbTitle('info', 'Fill in the blanks first, then press Check.')); save(); return false; }
-  st.tries = (st.tries || 0) + 1;
-  const res = blanks.map((b, i) => checkBlank(b, vals[i]));
-  res.forEach((r, i) => { els[i].classList.toggle('ok', r.ok); els[i].classList.toggle('bad', !r.ok); });
-  st.score = res.filter(r => r.ok).length; st.total = res.length;
-  if (st.firstScore === undefined) st.firstScore = st.score;
-  if (res.every(r => r.ok)) {
-    st.st = 'ok';
-    showFb(fb, 'ok', fbTitle('ok', st.tries === 1 ? pick(['All correct!', 'Excellent! All correct.', 'Perfect!']) : 'All correct now. Nice work fixing them!')); burst(fb);
-    save(); return true;
-  }
-  st.st = 'bad';
-  const bad = res.map((r, i) => [r, i]).filter(([r]) => !r.ok);
-  let html = fbTitle('bad', st.score ? `${st.score} of ${st.total} right. Fix the ones in red.` : (st.tries === 1 ? 'Not quite. Try again!' : 'Still not right. Here are some clues.'));
-  html += '<ul>' + bad.map(([r, i]) => `<li><b>${i + 1}:</b> ${esc(typo(r.msg))}</li>`).join('') + '</ul>';
-  if (st.tries >= 2) {
-    const hs = bad.map(([r, i]) => blanks[i].h ? `<b>${i + 1}:</b> ${typo(blanks[i].h)}` : '').filter(Boolean);
-    if (hs.length) html += `<p class="clue"><span class="tag">Clue</span><span>${hs.join('<br>')}</span></p>`;
-  }
-  if (st.tries >= 3 && opt.rule) html += `<p class="clue"><span class="tag">Rule</span><span>${typo(opt.rule)}</span></p>`;
-  showFb(fb, 'bad', html);
-  if (!reduceMotion()) bad.forEach(([r, i]) => { const el = els[i]; el.classList.remove('shake'); void el.offsetWidth; el.classList.add('shake'); });
-  save(); return false;
-}
+/* 09/12/2026 (his request): Practice Test 2 works like a test, with no Check button anywhere.
+   The student answers freely (answers are saved as they go) and, in My results, presses "Finish the test":
+   only then the page scores the objective parts, shows the right and wrong ones and locks every answer.
+   The old engine with Check buttons is in src\_old\app_check_button.js. */
 function restoreBlanks(root, st) {
   if (!st || !st.vals) return;
   $$('.blank input', root).forEach((inp, i) => { inp.value = st.vals[i] || ''; });
+}
+/* the result of an exercise, shown only after the test is finished */
+function groupFb(root, st) {
+  const fb = root && $(':scope > .fb', root);
+  if (!fb) return;
+  if (!state.done || !st || st.score === undefined) { fb.hidden = true; return; }
+  if (st.score === st.total) showFb(fb, 'ok', fbTitle('ok', `All ${st.total} correct!`));
+  else showFb(fb, 'bad', fbTitle('bad', `${st.score} of ${st.total} right.`));
 }
 
 /* ---------- multiple choice groups (all of Part One, Vocabulary A, Grammar A) ---------- */
@@ -1243,55 +1227,35 @@ function paintMC(g) {
   G.items.forEach((it, i) => {
     const li = $(`.mc-item[data-g="${g}"][data-i="${i}"]`);
     if (!li) return;
-    $$('.mc-opt', li).forEach(b => b.setAttribute('aria-pressed', String(sel[i] === b.dataset.k)));
+    $$('.mc-opt', li).forEach(b => { b.setAttribute('aria-pressed', String(sel[i] === b.dataset.k)); b.setAttribute('aria-disabled', String(!!state.done)); });
     li.classList.remove('ok', 'bad');
-    const marked = (st.marks || {})[i];
+    const marked = state.done ? (st.marks || {})[i] : '';
     if (marked) li.classList.add(marked);
     const h = $('.mc-hint', li);
-    if (h) h.hidden = !(marked === 'bad' && (st.tries || 0) >= 2 && it.clue);
+    if (h) h.hidden = true;
   });
 }
+const finishedMsg = () => toast('The test is finished. Your answers can’t be changed.');
 function pickMC(g, i, k) {
+  if (state.done) { finishedMsg(); return; }
   const st = ist(g);
-  st.sel = st.sel || {}; st.marks = st.marks || {};
+  st.sel = st.sel || {};
   st.sel[i] = k;
-  delete st.marks[i];
   paintMC(g); save();
 }
-function checkMC(g) {
-  const st = ist(g), G = MC[g], root = $(`#ex-${g}`), fb = $(':scope > .fb', root);
-  const sel = st.sel || {};
-  const answered = Object.keys(sel).length;
-  if (!answered) { showFb(fb, 'info', fbTitle('info', 'Mark your answers first, then press Check.')); return; }
-  st.tries = (st.tries || 0) + 1;
+/* scoring, when the student finishes the test (an empty item counts as wrong) */
+function gradeMC(g) {
+  const st = ist(g), G = MC[g], sel = st.sel || {};
   st.marks = {};
   let right = 0;
-  G.items.forEach((it, i) => {
-    if (!sel[i]) return;
-    const ok = sel[i] === it.ans;
-    st.marks[i] = ok ? 'ok' : 'bad';
-    if (ok) right++;
-  });
+  G.items.forEach((it, i) => { const ok = sel[i] === it.ans; st.marks[i] = ok ? 'ok' : 'bad'; if (ok) right++; });
   st.score = right; st.total = G.items.length;
   if (st.firstScore === undefined) st.firstScore = right;
-  paintMC(g);
-  if (right === G.items.length) {
-    st.st = 'ok';
-    showFb(fb, 'ok', fbTitle('ok', st.tries === 1 ? `All ${right} correct!` : 'All correct now. Nice work fixing them!')); burst(fb);
-  } else {
-    st.st = 'bad';
-    const tips = [];
-    if (answered < G.items.length) tips.push(`Mark an answer for every item. ${G.items.length - answered} still empty.`);
-    if (right < answered) tips.push(G.what);
-    if (st.tries >= 2 && right < answered) tips.push('There is a clue under each one in red.');
-    showFb(fb, 'bad', fbTitle('bad', `${right} of ${G.items.length} right.`) + `<ul>${tips.map(t => `<li>${esc(t)}</li>`).join('')}</ul>`);
-  }
-  save();
+  st.st = right === st.total ? 'ok' : 'bad';
 }
 function restoreMC(g) {
-  const st = state.it[g], root = $(`#ex-${g}`);
   paintMC(g);
-  if (st && st.st === 'ok' && root) showFb($(':scope > .fb', root), 'ok', fbTitle('ok', 'All correct!'));
+  groupFb($(`#ex-${g}`), state.it[g]);
 }
 const gapQ = q => typo(q).replace('___', '<span class="gap" aria-label="blank"></span>');
 
@@ -1308,8 +1272,7 @@ function renderListening() {
       <div class="model-box"><div class="model-head"><span class="mtag">Model</span>${intro(L)}</div>${model}</div>
       <p class="sec-note">Now you: ${hasAudio() ? 'press <b>Listen</b> for each number and mark' : 'listen to each number and mark'} the correct option.</p>
       ${items}
-      <div class="fb" role="status" hidden></div>
-      <div class="group-actions"><button class="btn btn-primary" data-act="check-mc" data-g="${g}">Check</button></div></article>`;
+      <div class="fb" role="status" hidden></div></article>`;
   const Am = D.A[0];
   const aModel = `<div class="pic-row">${art(Am.pic, 'Model picture')}<div class="mc-opts two">${modelOpts(['', ''], Am.ans)}</div></div>`;
   const aItems = `<div class="pic-items">${D.A.slice(1).map((it, i) => `<div class="mc-item pic-item" data-g="lA" data-i="${i}">
@@ -1319,7 +1282,7 @@ function renderListening() {
       <p class="mc-hint" hidden><span class="tag">Clue</span><span>${typo(it.clue)}</span></p></div>`).join('')}</div>`;
   const textModel = it => `<div class="mc-opts two">${modelOpts(it.o, it.ans)}</div>`;
   const textItems = (g, list) => `<div class="mc">${list.slice(1).map((it, i) => item(g, it, i, '')).join('')}</div>`;
-  v.innerHTML = `<div class="sec-head"><h1>Part One — Listening Comprehension Practice</h1><p>28 items. ${hasAudio() ? 'Press <b>Listen</b> to hear each item. You can listen again if you need to.' : 'Your teacher will play the recording. Listen and mark your answers.'} Then press <b>Check</b> at the end of each exercise.</p></div>
+  v.innerHTML = `<div class="sec-head"><h1>Part One — Listening Comprehension Practice</h1><p>28 items. ${hasAudio() ? 'Press <b>Listen</b> to hear each item. You can listen again if you need to.' : 'Your teacher will play the recording. Listen and mark your answers.'} Your answers are saved as you go. When you finish the whole test, go to <b>My results</b> and press <b>Finish the test</b>.</p></div>
     ${hasAudio() ? `<article class="ex audio-card"><h2>The whole recording</h2><p class="sec-note">Want to do it like in class? Play the whole recording and answer while you listen. The buttons in each exercise play one item at a time.</p><audio controls preload="none" src="${esc(AUDIO.src)}"></audio></article>` : ''}
     ${ex('lA', 'A', D.A_INSTR, aModel, aItems)}
     ${ex('lB', 'B', D.B_INSTR, textModel(D.B[0]), textItems('lB', D.B))}
@@ -1347,14 +1310,12 @@ function renderVocab() {
   $('#v-vocabulary').innerHTML = `<div class="sec-head"><h1>Part Two — Written Practice</h1><p><b>I. Vocabulary</b>, 14 items.</p></div>
   <article class="ex" id="ex-vA"><h2><span class="rn">A.</span>Mark the option that best completes each of the following sentences.</h2>
     ${mcBlock('vA', D.VA)}
-    <div class="fb" role="status" hidden></div>
-    <div class="group-actions"><button class="btn btn-primary" data-act="check-mc" data-g="vA">Check</button></div></article>
+    <div class="fb" role="status" hidden></div></article>
   <article class="ex" id="ex-vB" data-group="vB"><h2><span class="rn">B.</span>Use the words from the box to complete the spaces in the dialogues below. You will use only five of the six options.</h2>
     <div class="bank" role="group" aria-label="Words in the box">${D.VB_BANK.map(w => `<button class="chipw" data-act="bank" data-w="${w}">${w}</button>`).join('')}</div>
     <p class="sec-note">Tap a blank, then tap a word from the box (or type it).</p>
     <div class="dialogue">${paras(VB_TEXT, VBB, 'vB')}</div>
-    <div class="fb" role="status" hidden></div>
-    <div class="group-actions"><button class="btn btn-primary" data-act="check-group" data-id="vB">Check</button></div></article>`;
+    <div class="fb" role="status" hidden></div></article>`;
   restoreMC('vA'); restoreGroup('vB'); updateBank();
 }
 
@@ -1392,74 +1353,19 @@ function renderGrammar() {
   $('#v-grammar').innerHTML = `<div class="sec-head"><h1>Part Two — Written Practice</h1><p><b>II. The Grammar You Need</b>, 14 items.</p></div>
   <article class="ex" id="ex-gA"><h2><span class="rn">A.</span>Mark the option that best completes each of the following sentences.</h2>
     ${mcBlock('gA', D.GA)}
-    <div class="fb" role="status" hidden></div>
-    <div class="group-actions"><button class="btn btn-primary" data-act="check-mc" data-g="gA">Check</button></div></article>
+    <div class="fb" role="status" hidden></div></article>
   <article class="ex" id="ex-gB" data-group="gB"><h2><span class="rn">B.</span>Use the information in parentheses to complete the following sentences. Use the verbs in the appropriate form.</h2>
     <div class="dialogue verbs">${paras(GB_TEXT, GBB, 'gB')}</div>
-    <div class="fb" role="status" hidden></div>
-    <div class="group-actions"><button class="btn btn-primary" data-act="check-group" data-id="gB">Check</button></div></article>`;
+    <div class="fb" role="status" hidden></div></article>`;
   restoreMC('gA'); restoreGroup('gB');
 }
 
-/* ---------- open answers (III and IV): teacher grades them, the page only helps ---------- */
-const PAST = {go: 'went', see: 'saw', eat: 'ate', have: 'had', take: 'took', make: 'made', leave: 'left', buy: 'bought', get: 'got', watch: 'watched', play: 'played', talk: 'talked', is: 'was', are: 'were'};
-const IRREG = {goed: 'went', seed: 'saw', eated: 'ate', taked: 'took', leaved: 'left', buyed: 'bought', maked: 'made', haved: 'had', getted: 'got', sleeped: 'slept', falled: 'fell', drinked: 'drank', comed: 'came'};
-const PASTF = new Set(['went', 'saw', 'ate', 'had', 'took', 'made', 'left', 'bought', 'got', 'watched', 'played', 'talked', 'was', 'were', 'slept', 'fell', 'slipped', 'dropped']);
-function grammarIssues(raw) {
-  const s0 = String(raw || ''), out = [];
-  const add = m => { if (!out.includes(m)) out.push(m); };
-  if (/(^|[\s"“(])i(?=[\s'’,.!?]|$)/.test(s0)) add('Write the word I with a capital letter.');
-  const s = s0.toLowerCase().replace(/[’‘`]/g, "'");
-  const t = s.replace(/[^a-z0-9' ]+/g, ' ').split(/\s+/).filter(Boolean);
-  for (let i = 0; i < t.length; i++) {
-    const w = t[i], nx = t[i + 1] || '';
-    if (IRREG[w]) add(`Check “${w}”: it is irregular. The past form is ${IRREG[w]}.`);
-    if (/^(did|didn't)$/.test(w) && PASTF.has(nx)) add(`Check “${w} ${nx}”: after did, use the base form of the verb.`);
-    if (w === 'not' && t[i - 1] === 'did' && PASTF.has(nx)) add(`Check “did not ${nx}”: after did not, use the base form of the verb.`);
-    if (/^(must|mustn't|can|can't|should|will|won't)$/.test(w) && nx === 'to') add(`Check “${w} to”: after ${w}, use the verb with no to.`);
-    if (/^(he|she|it)$/.test(w) && /^(go|have|do|like|want|need|play|look|feel|work|study)$/.test(nx) && !/^(does|did|can|will|must|should|doesn't|didn't|to)$/.test(t[i - 1] || '')) add(`Check “${w} ${nx}”: after he, she or it, the verb needs -s.`);
-    if (w === 'a' && /^[aeio]/.test(nx) && !/^(one|once|uni|use|eu)/.test(nx)) add(`Check “a ${nx}”: before a vowel sound, we use an.`);
-  }
-  return out.slice(0, 2);
-}
-const has = (s, re) => re.test(s);
-const OPEN = {
-  oa1: {q: D.OA[0], pic: true, check: s => has(s, /amusement park|theme park|fun ?fair|\bfair\b|carnival|park/) ? ['ok', 'Good answer!'] : ['almost', 'Look at the picture: the roller coaster, the Ferris wheel… Where are these people?']},
-  oa2: {q: D.OA[1], pic: true, check: s => has(s, /\b(wait|stand)ing\b.*\b(line|queue)\b|\b(line|queue)\b|waiting/) ? ['ok', 'Good answer!']
-      : has(s, /\b\w+ing\b/) ? ['creative', 'Creative answer! Your teacher will check it.'] : ['almost', 'What are they doing now? Use the present continuous: They’re …ing.']},
-  oa3: {q: D.OA[2], pic: true, check: s => has(s, /bathroom|restroom|rest room|toilet|men's room|pee|washroom|wc/) ? ['ok', 'Good answer!']
-      : toks(s).length >= 3 ? ['creative', 'Creative answer! Look at the picture again too: what is the boy pointing at?'] : ['almost', 'Write a complete answer about the boy.']},
-  oa4: {q: D.OA[3], pic: true, check: s => has(s, /newspaper|\bpaper\b/) ? ['ok', 'Good answer!'] : has(s, /\bbook\b/) ? ['almost', 'Look at the picture again. Is it a book?'] : ['almost', 'Answer the question: a book or a newspaper?']},
-  ob1: {q: D.OB[0], check: s => has(s, /sneez|cough|headache|sore throat|runny|nose|fever|temperature|tired|stuffy|chill|ache|hurt|sick|feel/) ? ['ok', 'Good answer!'] : ['almost', 'Write how you feel when you are catching a cold. For example: I sneeze a lot.']},
-  ob2: {q: D.OB[1], check: s => has(s, /mustn't|must not|can't|cannot|can not|shouldn't|should not|not allowed|don't|do not|never/) ? ['ok', 'Good answer!'] : ['almost', 'Write things you mustn’t do. For example: You mustn’t talk to your classmates.']},
-  ob3: {q: D.OB[2], check: s => toks(s).length >= 4 ? ['ok', 'Good answer!'] : ['almost', 'Write a complete answer. For example: We hang out at…']},
-  ob4: {q: D.OB[3], check: s => has(s, /\b(go|see)\b/) && !has(s, /\b(went|saw)\b/) ? ['almost', 'It was in the past. Use went and saw.']
-      : has(s, /\b(went|saw|was|last|ago|yesterday|watched)\b/) ? ['ok', 'Good answer!'] : ['almost', 'Answer the two questions: when was it, and what movie did you see?']},
-  r1: {q: D.RQ[0], check: s => has(s, /birthday|born on the same day|same day|same birthday/) ? ['ok', 'Good answer!'] : ['almost', 'Read the first paragraph again.']},
-  r2: {q: D.RQ[1], check: s => { const n = [/game/, /snack|popcorn|cookie|ice cream/, /movie|film/, /hot ?dog/, /talk/].filter(re => re.test(s)).length;
-      return n >= 2 ? ['ok', 'Good answer!'] : n === 1 ? ['almost', 'Good! They did more things. Read the second paragraph again and add some more.'] : ['almost', 'Read the second paragraph again.']; }},
-  r3: {q: D.RQ[2], check: s => has(s, /slip|drop|fell|fall|tray|floor/) ? ['ok', 'Good answer!'] : has(s, /breakfast/) ? ['almost', 'Yes, she made breakfast. And then? What happened on the way to the bedroom?'] : ['almost', 'Read the third paragraph again.']}
-};
-function checkOpen(raw, it) {
-  const s0 = String(raw || '').trim();
-  if (!s0) return {st: 'empty', msg: 'Write your answer first, then press Check.'};
-  if (toks(s0).length < 2) return {st: 'almost', msg: 'Give a complete answer, with a full sentence.'};
-  const s = s0.toLowerCase().replace(/[’‘]/g, "'");
-  const [st, msg] = it.check(s);
-  const gi = grammarIssues(s0);
-  if (gi.length) return {st: 'almost', title: st === 'ok' ? 'Good answer! Now fix the grammar.' : 'Good start! Fix the grammar too.', msg: gi.join(' ') + (st === 'ok' ? '' : ' ' + typo(msg))};
-  const tips = [];
-  if (s0[0] !== s0[0].toUpperCase()) tips.push('Start with a capital letter.');
-  if (!/[.!?"”]$/.test(s0)) tips.push('End your sentence with a period.');
-  return {st, msg: typo(msg) + (tips.length ? ' ' + tips.join(' ') : '') + (st === 'ok' ? ' Your teacher will check it too.' : '')};
-}
+/* ---------- open answers (III and IV): the teacher corrects them on the panel, so there is no feedback during the test ---------- */
 const INPUT_ATTRS = 'autocomplete="off" autocorrect="off" spellcheck="false" enterkeyhint="done"';
-const aiBtn = id => `<button class="btn btn-ghost btn-small ai-btn" data-act="ai" data-id="${id}" hidden>${ICON.spark}Get a tip from Claude</button>`;
+const OPEN_IDS = ['oa1', 'oa2', 'oa3', 'oa4', 'ob1', 'ob2', 'ob3', 'ob4'], READ_IDS = ['r1', 'r2', 'r3'];
 function lineItem(id, n, q) {
   return `<li class="item" data-id="${id}"><p class="prompt"><span class="no">${n}.</span>${typo(q)}</p>
-    <div class="item-row"><textarea class="line-in" id="in-${id}" rows="2" ${INPUT_ATTRS} aria-label="Your answer"></textarea></div>
-    <div class="item-row"><button class="btn btn-primary btn-small" data-act="check-item" data-id="${id}">Check</button>${aiBtn(id)}</div>
-    <div class="fb" role="status" hidden></div></li>`;
+    <div class="item-row"><textarea class="line-in" id="in-${id}" rows="2" ${INPUT_ATTRS} aria-label="Your answer"></textarea></div></li>`;
 }
 function renderOpen() {
   $('#v-open').innerHTML = `<div class="sec-head"><h1>III. Open-Response Questions</h1><p>8 items. Use your imagination: your answers can be different from your classmates’ answers. Your teacher will check them.</p></div>
@@ -1468,57 +1374,44 @@ function renderOpen() {
     <ol class="items">${D.OA.map((q, i) => lineItem(`oa${i + 1}`, i + 1, q)).join('')}</ol></article>
   <article class="ex"><h2><span class="rn">B.</span>Give complete answers to the following questions. Use your imagination.</h2>
     <ol class="items">${D.OB.map((q, i) => lineItem(`ob${i + 1}`, i + 1, q)).join('')}</ol></article>`;
-  Object.keys(OPEN).filter(k => k[0] === 'o').forEach(restoreItem);
+  OPEN_IDS.forEach(restoreItem);
 }
 function renderReading() {
   $('#v-reading').innerHTML = `<div class="sec-head"><h1>IV. Reading Comprehension</h1><p>3 items. Read the following text, and then answer the questions.</p></div>
   <article class="ex"><div class="reading">${D.READING.map(p => `<p>${typo(p)}</p>`).join('')}</div>
     <ol class="items">${D.RQ.map((q, i) => lineItem(`r${i + 1}`, i + 1, q)).join('')}</ol></article>`;
-  ['r1', 'r2', 'r3'].forEach(restoreItem);
-}
-function paintItem(id, res, st) {
-  const li = $(`.item[data-id="${id}"]`);
-  if (!li) return;
-  li.classList.remove('ok', 'bad', 'almost', 'creative');
-  const fb = $('.fb', li);
-  if (res.st === 'empty') { showFb(fb, 'info', fbTitle('info', res.msg)); return; }
-  li.classList.add(res.st);
-  const title = res.title || (res.st === 'ok' ? 'Good answer!' : res.st === 'creative' ? 'Creative answer!' : 'Almost there!');
-  const msg = res.msg.replace(/^(Good answer!|Creative answer!)\s*/, '');
-  showFb(fb, res.st, fbTitle(res.st, esc(title)) + (msg ? `<p>${esc(msg)}</p>` : ''));
+  READ_IDS.forEach(restoreItem);
 }
 function restoreItem(id) {
-  const st = state.it[id];
-  if (!st) return;
-  const inp = $(`#in-${id}`);
-  if (inp && st.val != null) inp.value = st.val;
-  if (st.st && st.st !== 'empty' && st.val) paintItem(id, checkOpen(st.val, OPEN[id]), st);
-}
-function checkItem(id) {
-  const inp = $(`#in-${id}`), st = ist(id);
-  st.val = inp.value;
-  const res = checkOpen(inp.value, OPEN[id]);
-  if (res.st !== 'empty') { st.tries = (st.tries || 0) + 1; st.st = res.st; }
-  paintItem(id, res, st);
-  if (res.st === 'ok') burst($(`.item[data-id="${id}"] .fb`));
-  save();
+  const st = state.it[id], inp = $(`#in-${id}`);
+  if (!inp) return;
+  if (st && st.val != null) inp.value = st.val;
+  inp.readOnly = !!state.done;
 }
 
 /* ---------- blank groups ---------- */
-const GROUPS = {
-  vB: {blanks: VBB, rule: 'One word in the box is not used. Read each dialogue and choose the word that makes sense.'},
-  gB: {blanks: GBB, rule: 'Look at the time words: every day (simple present), now (present continuous), tomorrow (future), yesterday, last night, last week, last semester (simple past).'}
-};
-function checkGroupEx(g) {
-  const G = GROUPS[g];
-  runGroup($(`#ex-${g}`), G.blanks, ist(g), {rule: G.rule});
-  if (g === 'vB') updateBank();
+const GROUPS = {vB: {blanks: VBB}, gB: {blanks: GBB}};
+/* scoring, when the student finishes the test: checkBlank() uses norm(), so capital letters and the full stop at the end don't matter */
+function gradeGroup(g) {
+  const G = GROUPS[g], st = ist(g), root = $(`#ex-${g}`);
+  if (root) st.vals = $$('.blank input', root).map(x => x.value);
+  const res = G.blanks.map((b, i) => checkBlank(b, (st.vals || [])[i]));
+  st.marks = res.map(r => r.ok ? 'ok' : 'bad');
+  st.score = res.filter(r => r.ok).length; st.total = res.length;
+  if (st.firstScore === undefined) st.firstScore = st.score;
+  st.st = st.score === st.total ? 'ok' : 'bad';
 }
 function restoreGroup(g) {
   const st = state.it[g], root = $(`#ex-${g}`);
-  if (!st || !root) return;
+  if (!root) return;
   restoreBlanks(root, st);
-  if (st.st === 'ok') { $$('.blank', root).forEach(el => el.classList.add('ok')); showFb($(':scope > .fb', root), 'ok', fbTitle('ok', 'All correct!')); }
+  $$('.blank', root).forEach((el, i) => {
+    const m = state.done && st && st.marks ? st.marks[i] : '';
+    el.classList.remove('ok', 'bad');
+    if (m) el.classList.add(m);
+    $('input', el).readOnly = !!state.done;
+  });
+  groupFb(root, st);
 }
 let bankInput = null;
 function armBank(inp) { $$('#ex-vB .bl').forEach(x => x.classList.toggle('armed', x === inp)); bankInput = inp; }
@@ -1527,6 +1420,7 @@ function updateBank() {
   $$('#ex-vB .chipw').forEach(c => c.classList.toggle('used', used.has(c.dataset.w.toLowerCase())));
 }
 function bankInsert(w) {
+  if (state.done) { finishedMsg(); return; }
   const ins = $$('#ex-vB .blank input');
   const target = bankInput && ins.includes(bankInput) ? bankInput : ins.find(x => !x.value.trim()) || ins[0];
   target.value = w;
@@ -1536,73 +1430,54 @@ function bankInsert(w) {
   updateBank();
 }
 
-/* ---------- AI tips (only where the viewer offers it) ---------- */
-let samplePromise = null, aiReady = false;
-function getSample() {
-  if (!samplePromise) {
-    const c = window.claude;
-    samplePromise = (c && typeof c.use === 'function') ? Promise.resolve().then(() => c.use('sample')).catch(() => null) : Promise.resolve(null);
-  }
-  return samplePromise;
-}
-async function aiTip(id, btn) {
-  const sample = await getSample();
-  if (!sample) { $$('.ai-btn').forEach(b => { b.hidden = true; }); return; }
-  const inp = $(`#in-${id}`), li = $(`.item[data-id="${id}"]`), fb = $('.fb', li);
-  const answer = inp.value.trim();
-  if (!answer) { showFb(fb, 'info', fbTitle('info', 'Write your answer first, then ask for a tip.')); return; }
-  const it = OPEN[id];
-  const ctx = id[0] === 'r' ? `The question is about this text: "${D.READING.join(' ')}"` : id.startsWith('oa') ? 'The question is about a picture of people waiting in line at an amusement park; a boy points at the restrooms, and a man reads a newspaper.' : 'It is a personal question; any true answer is fine.';
-  btn.disabled = true;
-  showFb(fb, 'info', fbTitle('info', 'Asking Claude for a tip…'));
-  const prompt = `You are a friendly English teacher. A Brazilian student (A2 level: simple present, present continuous, simple past, future with will and going to, must and mustn't) is doing a practice test.\n${ctx}\nQuestion: "${plain(it.q)}"\nStudent's answer: "${answer}"\n\nWrite ONE short tip in very simple English (at most 2 sentences, under 35 words). If the answer is good, say what is good and suggest one small improvement. If there is a mistake, say where it is and what kind of mistake it is, but never write the corrected sentence or a model answer. No greeting, no markdown.`;
-  try {
-    const r = await sample(prompt, {modelTier: 'quick'});
-    showFb(fb, 'info', `<p class="clue"><span class="tag">Tip from Claude</span><span>${esc((r && r.text) || '').trim()}</span></p>`);
-  } catch (e) {
-    const code = e && e.code;
-    if (code === 'not_granted') { $$('.ai-btn').forEach(b => { b.hidden = true; }); showFb(fb, 'info', fbTitle('info', 'Tips from Claude aren’t available here. Use Check instead.')); }
-    else if (code === 'rate_limited') showFb(fb, 'info', fbTitle('info', 'Too many tips right now. Try again in a minute.'));
-    else showFb(fb, 'info', fbTitle('info', 'Couldn’t get a tip right now. Use Check instead.'));
-  } finally { btn.disabled = false; }
-}
-function applyAi() { $$('.ai-btn').forEach(b => { b.hidden = !aiReady; }); }
-
 /* ---------- results ---------- */
 const PARTS = [
   {k: 'A', g: 'lA', n: 7}, {k: 'B', g: 'lB', n: 8}, {k: 'C', g: 'lC', n: 8}, {k: 'D', g: 'lD', n: 5},
   {k: 'I.A', g: 'vA', n: 9}, {k: 'I.B', g: 'vB', n: 5}, {k: 'II.A', g: 'gA', n: 6}, {k: 'II.B', g: 'gB', n: 8}
 ];
+/* how many items of an exercise have an answer */
+const filled = g => { const s = state.it[g] || {}; return MC[g] ? Object.values(s.sel || {}).filter(Boolean).length : (s.vals || []).filter(v => String(v || '').trim()).length; };
 function tally() {
   const it = id => state.it[id] || {};
-  const p = PARTS.map(x => ({k: x.k, g: x.g, n: x.n, first: it(x.g).firstScore, now: it(x.g).score || 0, done: it(x.g).firstScore !== undefined}));
+  const p = PARTS.map(x => ({k: x.k, g: x.g, n: x.n, first: it(x.g).firstScore || 0, ans: Math.min(filled(x.g), x.n)}));
   const sum = (list, f) => list.reduce((a, x) => a + (f(x) || 0), 0);
   const L = p.slice(0, 4), V = p.slice(4, 6), G = p.slice(6, 8);
-  const answered = ids => ids.filter(id => it(id).st && it(id).st !== 'empty' && (it(id).val || '').trim()).length;
+  const written = ids => ids.filter(id => (it(id).val || '').trim()).length;
   return {p, L, V, G,
-    lFirst: sum(L, x => x.first), lNow: sum(L, x => x.now), vFirst: sum(V, x => x.first), vNow: sum(V, x => x.now), gFirst: sum(G, x => x.first), gNow: sum(G, x => x.now),
-    allFirst: sum(p, x => x.first), allNow: sum(p, x => x.now), checked: p.filter(x => x.done).length,
-    open: answered(['oa1', 'oa2', 'oa3', 'oa4', 'ob1', 'ob2', 'ob3', 'ob4']), read: answered(['r1', 'r2', 'r3'])};
+    lFirst: sum(L, x => x.first), vFirst: sum(V, x => x.first), gFirst: sum(G, x => x.first), allFirst: sum(p, x => x.first),
+    lAns: sum(L, x => x.ans), vAns: sum(V, x => x.ans), gAns: sum(G, x => x.ans), allAns: sum(p, x => x.ans),
+    open: written(OPEN_IDS), read: written(READ_IDS)};
 }
+/* the tabs show how many items are answered (the score only appears in My results, after the test is finished) */
 function updateCounts() {
   const t = tally();
   const set = (k, a, b) => { const el = $(`[data-count="${k}"]`); if (!el) return; el.textContent = `${a}/${b}`; el.parentElement.classList.toggle('complete', a === b); };
-  set('listening', t.lNow, 28); set('vocabulary', t.vNow, 14); set('grammar', t.gNow, 14); set('open', t.open, 8); set('reading', t.read, 3);
+  set('listening', t.lAns, 28); set('vocabulary', t.vAns, 14); set('grammar', t.gAns, 14); set('open', t.open, 8); set('reading', t.read, 3);
 }
 function renderResults() {
-  const t = tally();
+  const t = tally(), done = !!state.done;
   const row = (title, n, total, detail) => `<div class="res-row"><h3>${title}</h3><span class="n">${n}/${total}</span><div class="bar"><i style="width:${total ? Math.round(100 * n / total) : 0}%"></i></div>${detail ? `<p class="detail" style="margin:0">${detail}</p>` : ''}</div>`;
-  const det = list => list.map(x => `${x.k}: ${x.done ? `${x.first}/${x.n}` : 'not checked'}`).join(' · ');
-  $('#v-results').innerHTML = `<div class="sec-head"><h1>My results</h1><p>${state.name ? esc(state.name) : 'Write your name at the top of the page.'}${state.cls ? ` · Class No. ${esc(state.cls)}` : ''}</p></div>
-  <article class="ex"><p class="sec-note">Your score counts your answers on the <b>first Check</b> of each exercise. Fixing your mistakes afterwards is great practice, but it doesn’t change your score.</p><div class="res">
+  const det = list => list.map(x => `${x.k}: ${done ? x.first : x.ans}/${x.n}`).join(' · ');
+  const top = done
+    ? `<article class="ex"><p class="sec-note">You finished the test${state.doneAt ? ` on ${esc(new Date(state.doneAt).toLocaleString())}` : ''}. In each part, the answers in red were wrong. Your teacher will correct the written answers (III and IV).</p><div class="res">
     ${row('Part One — Listening Comprehension Practice', t.lFirst, 28, det(t.L))}
     ${row('I. Vocabulary', t.vFirst, 14, det(t.V))}
     ${row('II. The Grammar You Need', t.gFirst, 14, det(t.G))}
     ${row('III. Open-Response Questions', t.open, 8, 'Answers written. Your teacher will correct them.')}
     ${row('IV. Reading Comprehension', t.read, 3, 'Answers written. Your teacher will correct them.')}
-  </div><p class="total">Score: <b>${t.allFirst}/56</b> on the first check${t.checked < 8 ? ` <span>(${8 - t.checked} exercise${8 - t.checked > 1 ? 's' : ''} not checked yet)</span>` : ''}</p></article>
+  </div><p class="total">Score: <b>${t.allFirst}/56</b></p></article>`
+    : `<article class="ex"><p class="sec-note">This is a test, so you don’t see right or wrong while you answer. When you have answered everything, press <b>Finish the test</b>. Then you see your score, and you can’t change your answers any more.</p><div class="res">
+    ${row('Part One — Listening Comprehension Practice', t.lAns, 28, 'Answered: ' + det(t.L))}
+    ${row('I. Vocabulary', t.vAns, 14, 'Answered: ' + det(t.V))}
+    ${row('II. The Grammar You Need', t.gAns, 14, 'Answered: ' + det(t.G))}
+    ${row('III. Open-Response Questions', t.open, 8, 'Answers written.')}
+    ${row('IV. Reading Comprehension', t.read, 3, 'Answers written.')}
+  </div><p class="total">Answered: <b>${t.allAns + t.open + t.read}/67</b></p>
+  <div class="res-actions" id="finish-area"><button class="btn btn-primary" data-act="finish">Finish the test</button></div></article>`;
+  $('#v-results').innerHTML = `<div class="sec-head"><h1>My results</h1><p>${state.name ? esc(state.name) : 'Write your name at the top of the page.'}${state.cls ? ` · Class No. ${esc(state.cls)}` : ''}</p></div>
+  ${top}
   <article class="ex send-card"><h2>Send your answers to your teacher</h2>
-    <p class="send-note">Your score and your written answers go straight to your teacher’s e-mail. Write your name and class number at the top of the page first. If you change something later, you can send again.</p>
+    <p class="send-note">${done ? 'Your teacher sees your score and all your answers.' : 'First press Finish the test. Then send your answers to your teacher.'} Write your name and class number at the top of the page first.</p>
     <div class="res-actions"><button class="btn btn-primary" data-act="send">Send to my teacher</button><button class="btn btn-ghost" data-act="copy">Copy my answers</button></div>
     <div class="fb" id="send-fb" role="status"${state.sentAt ? '' : ' hidden'}>${state.sentAt ? fbTitle('ok', `Sent on ${esc(new Date(state.sentAt).toLocaleString())}.`) : ''}</div>
     <textarea class="report-box" id="report-box" readonly hidden aria-label="Your answers"></textarea></article>
@@ -1610,31 +1485,43 @@ function renderResults() {
     <p class="send-note">Erase all answers on this device and start the Practice Test again.</p>
     <div class="res-actions" id="reset-area"><button class="btn btn-ghost" data-act="reset">Erase all answers</button></div></article>`;
 }
+function askFinish() {
+  const t = tally(), empty = 67 - (t.allAns + t.open + t.read);
+  $('#finish-area').innerHTML = `<div class="confirm"><span>${empty ? `${empty} item${empty > 1 ? 's are' : ' is'} still empty. ` : ''}Finish the test now? You can’t change your answers after that.</span><button class="btn btn-primary btn-small" data-act="finish-yes">Yes, finish</button><button class="btn btn-ghost btn-small" data-act="finish-no">Not yet</button></div>`;
+}
+function finishTest() {
+  if (state.done) return;
+  Object.keys(MC).forEach(gradeMC);
+  Object.keys(GROUPS).forEach(gradeGroup);
+  state.done = true; state.doneAt = new Date().toISOString();
+  renderAll(); renderResults(); save();
+  toast('Test finished. Your score is ready.');
+}
 function report() {
-  const t = tally(), it = id => state.it[id] || {};
-  const mark = id => ({ok: '[ok]', almost: '[check]', creative: '[creative]'}[it(id).st] || '[ ]');
+  const t = tally(), it = id => state.it[id] || {}, done = !!state.done;
   const ans = id => (it(id).val || '').trim().replace(/\s+/g, ' ') || '-';
-  const mcLine = (g, list) => list.map((x, i) => { const s = (it(g).sel || {})[i]; return `${i + 1}${s || '_'}${s ? (s === x.ans ? '' : '(x)') : ''}`; }).join(' ');
+  const mcLine = (g, list) => list.map((x, i) => { const s = (it(g).sel || {})[i]; return `${i + 1}${s || '_'}${done && s && s !== x.ans ? '(x)' : ''}`; }).join(' ');
+  const blanks = g => (it(g).vals || []).map((v, i) => [v || '_', done && (it(g).marks || [])[i] === 'bad' ? ' (x)' : '']);
+  const sc = x => done ? `${x.first}/${x.n}` : 'not finished';
   const L = [];
   L.push('ENGLISH 3 · PRACTICE TEST 2 (TT 3 · PT2 · CW)');
   L.push(`Name: ${state.name || '-'}   Class No.: ${state.cls || '-'}`);
-  L.push(`Score on the first check: ${t.allFirst}/56 (Part One ${t.lFirst}/28 · Vocabulary ${t.vFirst}/14 · Grammar ${t.gFirst}/14)`);
-  L.push(`After corrections: ${t.allNow}/56`);
+  L.push(done ? `Score: ${t.allFirst}/56 (Part One ${t.lFirst}/28 · Vocabulary ${t.vFirst}/14 · Grammar ${t.gFirst}/14)` : `Test not finished yet (${t.allAns}/56 objective items answered).`);
   L.push('');
-  L.push('PART ONE, LISTENING (first check)');
-  t.L.forEach(x => L.push(`${x.k}: ${x.done ? x.first + '/' + x.n : 'not checked'}   now: ${mcLine(x.g, MC[x.g].items)}`));
+  L.push('PART ONE, LISTENING');
+  t.L.forEach(x => L.push(`${x.k}: ${sc(x)}   answers: ${mcLine(x.g, MC[x.g].items)}`));
   L.push('', 'PART TWO');
-  L.push(`I.A: ${t.p[4].done ? t.p[4].first + '/9' : 'not checked'}   now: ${mcLine('vA', D.VA)}`);
-  L.push(`I.B: ${t.p[5].done ? t.p[5].first + '/5' : 'not checked'}   now: ${(it('vB').vals || []).map((v, i) => `${i + 1}) ${v || '_'}`).join('  ')}`);
-  L.push(`II.A: ${t.p[6].done ? t.p[6].first + '/6' : 'not checked'}   now: ${mcLine('gA', D.GA)}`);
-  L.push(`II.B: ${t.p[7].done ? t.p[7].first + '/8' : 'not checked'}`);
-  (it('gB').vals || []).forEach((v, i) => L.push(`  ${i + 1}. ${v || '_'}`));
+  L.push(`I.A: ${sc(t.p[4])}   answers: ${mcLine('vA', D.VA)}`);
+  L.push(`I.B: ${sc(t.p[5])}   answers: ${blanks('vB').map(([v, x], i) => `${i + 1}) ${v}${x}`).join('  ')}`);
+  L.push(`II.A: ${sc(t.p[6])}   answers: ${mcLine('gA', D.GA)}`);
+  L.push(`II.B: ${sc(t.p[7])}`);
+  blanks('gB').forEach(([v, x], i) => L.push(`  ${i + 1}. ${v}${x}`));
   L.push('', 'III. OPEN-RESPONSE QUESTIONS', 'A (picture)');
-  D.OA.forEach((q, i) => L.push(`${i + 1}. ${plain(typo(q))} ${ans(`oa${i + 1}`)} ${mark(`oa${i + 1}`)}`));
+  D.OA.forEach((q, i) => L.push(`${i + 1}. ${plain(typo(q))} ${ans(`oa${i + 1}`)}`));
   L.push('B');
-  D.OB.forEach((q, i) => L.push(`${i + 1}. ${plain(typo(q))} ${ans(`ob${i + 1}`)} ${mark(`ob${i + 1}`)}`));
+  D.OB.forEach((q, i) => L.push(`${i + 1}. ${plain(typo(q))} ${ans(`ob${i + 1}`)}`));
   L.push('', 'IV. READING COMPREHENSION');
-  D.RQ.forEach((q, i) => L.push(`${i + 1}. ${plain(typo(q))} ${ans(`r${i + 1}`)} ${mark(`r${i + 1}`)}`));
+  D.RQ.forEach((q, i) => L.push(`${i + 1}. ${plain(typo(q))} ${ans(`r${i + 1}`)}`));
   return L.join('\n');
 }
 const SEND_CARD = () => `<article class="ex send-card"><h2>Send your answers to your teacher</h2>
@@ -1655,6 +1542,7 @@ async function sendAnswers(btn) {
     el.focus({preventScroll: true});
     return;
   }
+  if (!state.done) { showFb(fb, 'almost', fbTitle('almost', 'First press Finish the test (above). Then send your answers.')); return; }
   if (!/^https:\/\/formspree\.io\//.test(FORMSPREE)) {
     showFb(fb, 'bad', fbTitle('bad', 'Sending is not set up yet.') + '<p>Use Copy my answers in My results and send them to your teacher another way.</p>');
     return;
@@ -1703,7 +1591,7 @@ function showTab(tab, scroll) {
 }
 
 /* ---------- events ---------- */
-function renderAll() { renderListening(); renderVocab(); renderGrammar(); renderOpen(); renderReading(); applyAi(); ensureSendCards(); }
+function renderAll() { renderListening(); renderVocab(); renderGrammar(); renderOpen(); renderReading(); ensureSendCards(); }
 function setupEvents() {
   $('.tabs').addEventListener('click', e => { const b = e.target.closest('.tab'); if (b) showTab(b.dataset.tab, true); });
   $('.tabs').addEventListener('keydown', e => {
@@ -1723,11 +1611,10 @@ function setupEvents() {
     const act = b.dataset.act, d = b.dataset;
     if (act === 'listen') playSeg(d.seg);
     else if (act === 'mc') pickMC(d.g, +d.i, d.k);
-    else if (act === 'check-mc') checkMC(d.g);
-    else if (act === 'check-item') checkItem(d.id);
-    else if (act === 'check-group') checkGroupEx(d.id);
     else if (act === 'bank') bankInsert(d.w);
-    else if (act === 'ai') aiTip(d.id, b);
+    else if (act === 'finish') askFinish();
+    else if (act === 'finish-no') renderResults();
+    else if (act === 'finish-yes') finishTest();
     else if (act === 'send') sendAnswers(b);
     else if (act === 'goto-results') showTab('results', true);
     else if (act === 'copy') {
@@ -1745,36 +1632,40 @@ function setupEvents() {
       renderAll(); showTab('listening', true); toast('All answers erased.');
     }
   });
+  /* Enter in a blank goes to the next blank of the same exercise */
   main.addEventListener('keydown', e => {
     if (e.key !== 'Enter' || e.shiftKey) return;
     const g = e.target.closest('[data-group]');
-    if (g && e.target.matches('input')) { e.preventDefault(); checkGroupEx(g.dataset.group); return; }
-    const li = e.target.closest('.item');
-    if (li && e.target.matches('textarea')) { e.preventDefault(); checkItem(li.dataset.id); }
+    if (!g || !e.target.matches('input')) return;
+    e.preventDefault();
+    const ins = $$('.blank input', g), at = ins.indexOf(e.target);
+    if (at < ins.length - 1) ins[at + 1].focus(); else e.target.blur();
   });
   main.addEventListener('focusin', e => { if (e.target.matches('#ex-vB .blank input')) armBank(e.target); });
   main.addEventListener('input', e => {
+    if (state.done) return;
     const inp = e.target;
     const g = inp.closest('[data-group]');
     if (g) {
-      const bl = inp.closest('.blank'); if (bl) bl.classList.remove('ok', 'bad');
       ist(g.dataset.group).vals = $$('.blank input', g).map(x => x.value);
       if (g.dataset.group === 'vB') updateBank();
       save(); return;
     }
     const li = inp.closest('.item');
-    if (li && inp.id === `in-${li.dataset.id}`) { const st = ist(li.dataset.id); st.val = inp.value; li.classList.remove('ok', 'bad', 'almost', 'creative'); save(); }
+    if (li && inp.id === `in-${li.dataset.id}`) { ist(li.dataset.id).val = inp.value; save(); }
   });
 }
 
 /* ---------- init ---------- */
+/* pages that did the whole test with the old Check buttons (before 09/12/2026) count as finished, with their first-check score */
+if (!state.done && PARTS.every(p => (state.it[p.g] || {}).firstScore !== undefined)) { state.done = true; Object.keys(MC).forEach(gradeMC); Object.keys(GROUPS).forEach(gradeGroup); }
 renderAll();
 setupEvents();
 const h = (location.hash || '').slice(1);
 showTab(TABS.includes(h) ? h : (state.tab || 'listening'));
 updateCounts();
-getSample().then(s => { aiReady = !!s; applyAi(); });
 })();
+
 
 </script>
 
