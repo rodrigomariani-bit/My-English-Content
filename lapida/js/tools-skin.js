@@ -5,8 +5,8 @@ import { fxTool, UserError, sampleMean, hexToRgb, clamp, refineMask, brushHandle
 import { FX } from './tools-face.js';
 import { heal, putRect } from './heal.js';
 
-const tryFaces = async C => { try { return await C.faces(); } catch (e) { console.warn(e); return []; } };
-const trySeg = async C => { try { return await C.seg(); } catch (e) { console.warn(e); return null; } };
+const tryFaces = async C => { try { return await C.facesSel(); } catch (e) { console.warn(e); return []; } };
+const trySeg = async C => { try { return await C.segSel(); } catch (e) { console.warn(e); return null; } };
 
 // ---- máscara de pele (segmentação + rosto + cor) ----
 const FS_SKIN = HDR + `
@@ -196,7 +196,7 @@ const healTool = {
 
 // ---- Mágica: retoque automático em um toque ----
 const magicTool = {
-  id: 'magic', tab: 'skin', label: 'Mágica', icon: 'magic', hint: 'Pele, olhos, olheiras e dentes de uma vez.',
+  id: 'magic', tab: 'skin', label: 'Mágica', icon: 'magic', people: true, hint: 'Pele, olhos, olheiras e dentes de uma vez.',
   controls: [{ type: 'slider', key: 'amt', label: 'Intensidade', min: 0, max: 100, def: 60 }],
   make: () => ({
     async init(C) {

@@ -1,8 +1,9 @@
 // Lapida — app principal: visualizador, gestos, sessões de ferramenta, histórico e exportação.
-import { Engine } from './gl.js';
+import { Engine, FS_PLATE } from './gl.js';
 import { detectFaces, detectPose, segment, warmup } from './detect.js';
 import { faceInfo } from './face.js';
-import { UserError, clamp } from './tools-base.js';
+import { UserError, clamp, refineMask } from './tools-base.js';
+import { buildPeople, ownerAt, personMask, fillMap } from './people.js';
 import { BODY_TOOLS } from './tools-body.js';
 import { FACE_TOOLS } from './tools-face.js';
 import { SKIN_TOOLS } from './tools-skin.js';
@@ -18,7 +19,7 @@ const nextFrame = () => new Promise(r => requestAnimationFrame(() => setTimeout(
 const TABS = [['body', 'Corpo'], ['face', 'Rosto'], ['skin', 'Pele'], ['edit', 'Editar']];
 const TOOLS = [...BODY_TOOLS, ...FACE_TOOLS, ...SKIN_TOOLS, ...EDIT_TOOLS];
 const LS = 'lapida.settings';
-const settings = Object.assign({ res: 2560, fmt: 'jpeg', tab: 'body' }, (() => { try { return JSON.parse(localStorage.getItem(LS)) || {}; } catch (e) { return {}; } })());
+const settings = Object.assign({ res: 2560, fmt: 'jpeg', tab: 'body', protect: true }, (() => { try { return JSON.parse(localStorage.getItem(LS)) || {}; } catch (e) { return {}; } })());
 const saveSettings = () => { try { localStorage.setItem(LS, JSON.stringify(settings)); } catch (e) { /* sem armazenamento */ } };
 const BUDGET = 380e6; // bytes de histórico
 
@@ -30,6 +31,8 @@ let S = null;
 let view = { s: 1, cx: 0, cy: 0 }, anim = null, fitted = true, shown = { w: 0, h: 0 };
 let out = null, dirty = true, comparing = false, raf = 0, sizePreview = false;
 let area = { x: 0, y: 0, w: 1, h: 1 }, dpr = 1;
+// pessoas: selPt = ponto dentro da pessoa escolhida (null = todas); prot = fundo travado pronto
+let selPt = null, prot = null, flashUntil = 0, hintedPeople = false;
 
 // ---------- contexto entregue às ferramentas ----------
 const C = {
@@ -47,11 +50,129 @@ const C = {
   pose: () => memo('pose', 'Encontrando o corpo…', () => detectPose(docCanvas())),
   faces: () => memo('faces', 'Encontrando o rosto…', async () => {
     let f = await detectFaces(docCanvas(), null);
-    if (!f.length) { const pose = await C.pose().catch(() => null); if (pose) f = await detectFaces(docCanvas(), pose); }
+    // sem rosto, ou com pessoas já encontradas: procura o rosto de cada corpo
+    if (!f.length || entry().cache.pose) { const pose = await C.pose().catch(() => null); if (pose) f = await detectFaces(docCanvas(), pose, f); }
     return f.map(faceInfo);
   }),
   seg: () => memo('seg', 'Separando pele, cabelo e fundo…', () => segment(docCanvas())),
+  // pessoas separadas (rótulos por pixel), cada uma com sua pose quando houver
+  people: () => memo('people', 'Separando as pessoas…', async () => {
+    const seg = await C.seg(); if (!seg) return null;
+    let pose = null; try { pose = await C.pose(); } catch (e) { console.warn(e); }
+    const pp = buildPeople(seg, pose, doc.w, doc.h); entry().cache.peopleV = pp; return pp;
+  }),
+  peopleNow: () => (entry() && entry().cache.peopleV) || null,
+  // pose da pessoa escolhida (ou a principal)
+  async bodyPose() {
+    const pp = await C.people().catch(() => null); const id = selIdOf(pp);
+    if (id) { const P = pp.list[id - 1]; return P.pts ? { pts: P.pts } : null; }
+    return C.pose();
+  },
+  // rostos só da pessoa escolhida
+  async facesSel() {
+    const faces = await C.faces();
+    if (faces.length < 2 && !selPt) return faces;
+    const pp = await C.people().catch(() => null); const id = selIdOf(pp);
+    if (!id) return faces;
+    return faces.filter(fi => ownerAt(pp, fi.c[0], fi.c[1], doc.w, doc.h) === id);
+  },
+  // segmentação recortada na pessoa escolhida
+  async segSel() {
+    const seg = await C.seg(); if (!seg || !selPt) return seg;
+    const pp = await C.people().catch(() => null); const id = selIdOf(pp); if (!id) return seg;
+    const c = entry().cache, k = 'segSel' + id;
+    if (!c[k]) c[k] = { ...seg, person: personMask(pp, seg, id), skin: personMask(pp, seg, id, seg.skin), hair: personMask(pp, seg, id, seg.hair) };
+    return c[k];
+  },
+  // fundo travado ativo para a ferramenta aberta (ou null)
+  prot: () => (settings.protect && S && S.def.protect && prot && !prot.none && prot.e === entry() && prot.key === selIdOf(C.peopleNow())) ? prot : null,
 };
+
+function selIdOf(pp) {
+  if (!selPt || !pp || pp.list.length < 2) return 0;
+  return ownerAt(pp, selPt[0], selPt[1], doc.w, doc.h);
+}
+
+// ---------- fundo travado ----------
+function freeProt() { if (prot) { E.free(prot.mask, prot.plate); prot = null; } }
+async function ensureProtection() {
+  if (!settings.protect || !S || !S.def.protect || !doc) return null;
+  const e = entry();
+  let seg = null; try { seg = await C.seg(); } catch (er) { console.warn(er); }
+  if (!seg || entry() !== e) return null;
+  let pp = null; if (selPt) pp = await C.people().catch(() => null);
+  const id = selIdOf(pp);
+  if (prot && prot.e === e && prot.key === id) return prot;
+  freeProt();
+  const end = busy('Travando o fundo…');
+  try {
+    await nextFrame();
+    const soft = id ? personMask(pp, seg, id) : seg.person;
+    const fm = fillMap(soft, seg.w, seg.h);
+    if (!fm) { prot = { e, key: id, none: true }; return prot; }
+    const mask = refineMask(C, soft, seg.w, seg.h, 1);
+    const mt = E.tex(seg.w, seg.h, 'rg32f', fm.map), wt = E.tex(seg.w, seg.h, 'r8', fm.wgt);
+    const plate = E.run(FS_PLATE, E.tex(doc.w, doc.h), { uImg: cur, uMap: mt, uMask: mask, uWgt: wt });
+    E.free(mt, wt);
+    prot = { e, key: id, mask, plate };
+  } finally { end(); }
+  return prot;
+}
+function flash() { flashUntil = performance.now() + 900; schedule(); setTimeout(schedule, 950); }
+
+async function toggleLock() {
+  if (!S || !S.ready) return;
+  settings.protect = !settings.protect; saveSettings();
+  if (settings.protect) {
+    toast('Fundo travado: só a pessoa se mexe.');
+    try { await ensureProtection(); } catch (e) { console.warn(e); }
+    if (C.prot()) flash(); else if (prot && prot.none) toast('Não encontrei uma pessoa para separar do fundo.');
+  } else { freeProt(); toast('Fundo livre: a deformação também move o fundo.'); }
+  dirty = true; buildPanel(); schedule();
+}
+
+// recria a ferramenta aberta (mesmos controles) para valer a nova pessoa
+async function reinitTool() {
+  const s = S; if (!s) return false;
+  s.ready = false; renderDock();
+  try { s.tool.dispose?.(C); } catch (e) { console.warn(e); }
+  s.tool = s.def.make();
+  try {
+    await s.tool.init?.(C);
+    if (s.def.protect) await ensureProtection();
+    if (S !== s) { s.tool.dispose?.(C); return true; }
+    s.ready = true; dirty = true; buildPanel(); schedule(); return true;
+  } catch (e) {
+    console.warn(e); try { s.tool.dispose?.(C); } catch (er) { /* */ }
+    s.tool = s.def.make(); return false;
+  }
+}
+
+async function choosePerson(id) {
+  const pp = C.peopleNow(); if (!pp || !S || !S.ready) return;
+  const before = selPt, s = S, oldId = selIdOf(pp);
+  if (id && id === oldId) id = 0; // tocar de novo na mesma pessoa volta para "Todos"
+  if (id === oldId) return;
+  const P = id ? pp.list[id - 1] : null; if (id && !P) return;
+  selPt = P ? P.pt.slice() : null;
+  if (s.def.keepOnPeople) { if (s.def.protect) await ensureProtection(); }
+  else if (!(await reinitTool())) {
+    selPt = before;
+    toast(id ? `Não achei ${s.def.tab === 'body' ? 'o corpo' : 'o rosto'} da pessoa ${id} para esta ferramenta.` : 'Não deu para aplicar em todos.');
+    if (!(await reinitTool()) && S === s) { S = null; freeProt(); renderDock(); }
+  }
+  if (S === s && C.prot()) flash();
+  dirty = true; if (S === s && s.ready) buildPanel(); schedule();
+}
+
+// números sobre cada pessoa
+function badges() {
+  const pp = S && S.ready && S.def.people && !comparing ? C.peopleNow() : null;
+  if (!pp || pp.list.length < 2) return [];
+  const id = selIdOf(pp);
+  return pp.list.map(P => { const q = C.toScreen(P.top[0], P.top[1]); return { id: P.id, on: P.id === id, x: clamp(q[0], area.x + 16, area.x + area.w - 16), y: clamp(q[1] - 20, area.y + 16, area.y + area.h - 16) }; });
+}
+function badgeHit(p) { for (const b of badges()) if (Math.hypot(b.x - p.sx, b.y - p.sy) < 22) return b.id; return null; }
 
 // ---------- detecção com cache por estado do histórico ----------
 const entry = () => HIST.list[HIST.idx];
@@ -151,7 +272,8 @@ function frame() {
     if (Math.abs(anim.s - view.s) < view.s * 0.002 && Math.abs(anim.cx - view.cx) < 0.5 && Math.abs(anim.cy - view.cy) < 0.5) { view = { ...anim }; anim = null; }
     else schedule();
   }
-  const mo = !comparing && S && S.ready && S.tool.maskOverlay ? S.tool.maskOverlay(C) : null;
+  let mo = !comparing && S && S.ready && S.tool.maskOverlay ? S.tool.maskOverlay(C) : null;
+  if (!mo && !comparing && flashUntil > performance.now() && C.prot()) mo = C.prot().mask;
   E.present(show, view, mo);
   drawOverlay();
   updateButtons();
@@ -161,6 +283,13 @@ function drawOverlay() {
   const W = innerWidth, Hh = innerHeight; og.clearRect(0, 0, W, Hh);
   if (comparing) return;
   if (S && S.ready && S.tool.overlay) { og.save(); S.tool.overlay(C, og); og.restore(); }
+  for (const b of badges()) {
+    og.save(); og.beginPath(); og.arc(b.x, b.y, 14, 0, Math.PI * 2);
+    og.fillStyle = b.on ? '#ff6b81' : 'rgba(18,16,22,.82)'; og.fill();
+    og.lineWidth = 2; og.strokeStyle = b.on ? '#fff' : 'rgba(255,255,255,.75)'; og.stroke();
+    og.fillStyle = '#fff'; og.font = '700 14px -apple-system, system-ui, sans-serif'; og.textAlign = 'center'; og.textBaseline = 'middle';
+    og.fillText(String(b.id), b.x, b.y + 0.5); og.restore();
+  }
   let c = null;
   if (C.cursor) { const q = C.toScreen(C.cursor.x, C.cursor.y); c = [q[0], q[1]]; }
   else if (sizePreview) c = [area.x + area.w / 2, area.y + area.h / 2];
@@ -188,6 +317,8 @@ ov.addEventListener('pointerdown', e => {
   ptrs.set(e.pointerId, P(e));
   if (ptrs.size === 1) {
     const p = P(e);
+    const bh = S && S.ready && !comparing ? badgeHit(p) : null;
+    if (bh != null) { gmode = 'badge'; choosePerson(bh); return; }
     if (S && S.ready && !comparing && S.tool.down && S.tool.down(C, p)) { gmode = 'tool'; return; }
     gmode = 'pan'; panLast = p;
     const now = performance.now();
@@ -263,10 +394,18 @@ async function openTool(def) {
     await nextFrame();
     await s.tool.init?.(C);
     if (S !== s) { s.tool.dispose?.(C); return; }
+    if (def.protect) { try { await ensureProtection(); } catch (e) { console.warn(e); } if (S !== s) { s.tool.dispose?.(C); return; } }
     s.ready = true; dirty = true; buildPanel(); schedule();
+    const pp = def.people ? C.peopleNow() : null;
+    if (pp && pp.list.length > 1 && !hintedPeople) { hintedPeople = true; toast('Mais de uma pessoa na foto: toque no número para escolher em quem mexer.'); }
   } catch (e) {
     console.error(e);
-    if (S === s) { try { s.tool.dispose?.(C); } catch (er) { /* */ } S = null; renderDock(); schedule(); }
+    if (S === s) { try { s.tool.dispose?.(C); } catch (er) { /* */ } S = null; freeProt(); renderDock(); schedule(); }
+    if (S === null && selPt && def.people && selIdOf(C.peopleNow())) {
+      // a pessoa escolhida não serve para esta ferramenta: abre para todas
+      selPt = null; toast('Não achei isso na pessoa escolhida. Abrindo para todas.');
+      return openTool(def);
+    }
     toast(e instanceof UserError ? e.message : 'Não deu para abrir a ferramenta: ' + (e.message || e));
   }
 }
@@ -285,7 +424,7 @@ async function closeTool(apply) {
     finally { end(); }
   }
   try { s.tool.dispose?.(C); } catch (e) { console.warn(e); }
-  if (S === s) S = null;
+  if (S === s) { S = null; freeProt(); }
   C.cursor = null; out = cur; dirty = true; renderDock(); schedule();
 }
 
@@ -339,6 +478,21 @@ function sliderEl(c, key) {
   draw(); return el;
 }
 
+function peopleRow() {
+  const def = S.def, pp = C.peopleNow(); const many = def.people && pp && pp.list.length > 1;
+  const canLock = def.protect && !(prot && prot.none && prot.e === entry());
+  if (!many && !canLock) return null;
+  const id = selIdOf(pp); let html = '';
+  if (canLock) html += `<button class="chip lock${settings.protect ? ' on' : ''}" data-act="lock" aria-pressed="${settings.protect}">${icon(settings.protect ? 'lock' : 'unlock')}<span>${settings.protect ? 'Fundo travado' : 'Fundo livre'}</span></button>`;
+  if (many) {
+    if (canLock) html += '<span class="psep" aria-hidden="true"></span>';
+    html += `<button class="chip pp${id === 0 ? ' on' : ''}" data-p="0">Todos</button>` + pp.list.map(P => `<button class="chip pp num${id === P.id ? ' on' : ''}" data-p="${P.id}" aria-label="Pessoa ${P.id}">${P.id}</button>`).join('');
+  }
+  const row = h('div', 'chips prow scroll', html);
+  row.onclick = ev => { const b = ev.target.closest('button'); if (!b) return; if (b.dataset.act === 'lock') toggleLock(); else choosePerson(+b.dataset.p); };
+  return row;
+}
+
 function swatch(v, label, on) {
   const inner = v.startsWith('#') ? `<b style="background:${v}"></b>` : `<b class="nat">${icon('magic')}</b>`;
   return `<button class="sw${on ? ' on' : ''}" data-v="${esc(v)}" aria-label="${esc(label)}" title="${esc(label)}">${inner}</button>`;
@@ -347,6 +501,7 @@ function swatch(v, label, on) {
 function buildPanel() {
   const box = $('#ctl'); if (!S) return; box.innerHTML = '';
   const p = S.params;
+  const pr = peopleRow(); if (pr) box.append(pr);
   for (const c of S.def.controls) {
     if (c.show && !c.show(p)) continue;
     if (c.type === 'slider') box.append(sliderEl(c, c.key));
@@ -410,7 +565,7 @@ async function openFile(file) {
 
 async function newDoc(px, w, hh, curState = null) {
   if (S) { try { S.tool.dispose?.(C); } catch (e) { /* */ } S = null; }
-  E.free(cur, orig); cur = null;
+  E.free(cur, orig); cur = null; freeProt(); selPt = null;
   HIST.list = [{ px, w, h: hh, cache: {} }]; HIST.idx = 0;
   orig = E.tex(w, hh, 'rgba', px); doc = null;
   setCur(E.tex(w, hh, 'rgba', px));

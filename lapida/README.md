@@ -9,6 +9,10 @@ App web instalável (PWA) para editar fotos no celular. Todo o processamento é 
 - **Pele:** retoque mágico, suavizar, corretor de manchas, matificar, tom, blush e cor do cabelo.
 - **Editar:** ajustes (luz, cor, nitidez, vinheta, granulação), filtros, fundo (desfoque, P&B, brilho) e cortar/girar.
 
+**Fundo travado** (ligado por padrão nas ferramentas que deformam: as de Corpo, menos Alongar, e o Remodelar do rosto): só a pessoa se mexe. Paredes, portas, horizonte e chão ficam retos, e o espaço que a pessoa deixa ao afinar é preenchido com o fundo ao redor. Toque em "Fundo travado" para soltar.
+
+**Escolher a pessoa:** com mais de uma pessoa na foto, aparece um número sobre cada uma. Toque no número (ou em Todos / 1 / 2… no painel) para mexer só em quem você quiser: as guias vão para essa pessoa e as outras ficam intactas. Vale para corpo, rosto e pele.
+
 Cada ferramenta mostra o resultado ao vivo; ✓ aplica e ✕ descarta. Desfazer/refazer, comparar com o original (segure o botão) e salvamento automático da sessão.
 
 ## Instalar no iPhone

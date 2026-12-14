@@ -7,7 +7,7 @@ import { fxTool, UserError, sampleMean, lumOf, hexToRgb, clamp } from './tools-b
 const NO_FACE = 'Não encontrei um rosto nesta foto. Tente uma foto com o rosto mais visível.';
 async function needFaces(C) {
   let faces = [];
-  try { faces = await C.faces(); } catch (e) { console.warn(e); throw new UserError('Não consegui carregar a detecção de rosto. Verifique a internet na primeira vez que usar.'); }
+  try { faces = await C.facesSel(); } catch (e) { console.warn(e); throw new UserError('Não consegui carregar a detecção de rosto. Verifique a internet na primeira vez que usar.'); }
   return faces;
 }
 const add = (a, b, k = 1) => [a[0] + b[0] * k, a[1] + b[1] * k];
@@ -74,13 +74,13 @@ function reshapeField(F, fi, P) {
 }
 
 const reshapeTool = {
-  id: 'reshape', tab: 'face', label: 'Remodelar', icon: 'reshape', hint: 'Escolha a parte do rosto e deslize. Vale para todos os rostos da foto.',
+  id: 'reshape', tab: 'face', label: 'Remodelar', icon: 'reshape', hint: 'Escolha a parte do rosto e deslize.', protect: true, people: true,
   controls: [{ type: 'multi', key: 'sub', items: RESHAPE }],
   make: () => ({
     async init(C) { this.faces = await needFaces(C); if (!this.faces.length) throw new UserError(NO_FACE); this.F = new Field(C.doc.w, C.doc.h, 360); },
     render(C) {
       this.F.clear(); for (const fi of this.faces) reshapeField(this.F, fi, C.params);
-      return (this.out = C.E.warp(C.cur, this.F, this.out));
+      return (this.out = C.E.warp(C.cur, this.F, this.out, C.prot()));
     },
     dispose(C) { C.E.free(this.out, this.F?.tex); },
   }),
@@ -249,7 +249,7 @@ const fxRed = {
 export const FACE_TOOLS = [
   reshapeTool,
   {
-    id: 'eyes', tab: 'face', label: 'Olhos', icon: 'eye', hint: 'Clareie, dê brilho, tire olheiras ou mude a cor.',
+    id: 'eyes', tab: 'face', label: 'Olhos', icon: 'eye', hint: 'Clareie, dê brilho, tire olheiras ou mude a cor.', people: true,
     controls: [
       { type: 'multi', key: 'sub', items: [
         { id: 'white', label: 'Clarear', min: 0, max: 100 }, { id: 'bright', label: 'Brilho', min: 0, max: 100 },

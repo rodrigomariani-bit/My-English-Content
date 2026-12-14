@@ -168,14 +168,14 @@ export const lumOf = c => c[0] * 0.299 + c[1] * 0.587 + c[2] * 0.114;
 export class UserError extends Error {}
 
 // Ferramenta de efeito com máscara automática + pincel/borracha.
-export function fxTool({ id, tab, label, icon, hint, fx, controls = [], paint = true, noAuto = 'Não encontrei a área automaticamente. Pinte com o dedo.' }) {
+export function fxTool({ id, tab, label, icon, hint, fx, controls = [], paint = true, people = tab !== 'edit', noAuto = 'Não encontrei a área automaticamente. Pinte com o dedo.' }) {
   const ctl = paint ? [
     { type: 'seg', key: 'mode', def: 'auto', options: [['auto', 'Auto'], ['paint', 'Pincel'], ['erase', 'Borracha']] },
     ...controls,
     { type: 'slider', key: 'size', label: 'Tamanho do pincel', min: 8, max: 100, def: 35, brush: true, show: p => p.mode !== 'auto' },
   ] : controls;
   return {
-    id, tab, label, icon, hint, controls: ctl,
+    id, tab, label, icon, hint, controls: ctl, people,
     make() {
       const T = {
         async init(C) {

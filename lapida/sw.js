@@ -1,8 +1,8 @@
 // Service worker: app funciona offline depois da primeira visita.
-const V = 'lapida-v1';
+const V = 'lapida-v2';
 const SHELL = [
   './', './index.html', './css/app.css', './manifest.webmanifest',
-  './js/app.js', './js/gl.js', './js/warp.js', './js/detect.js', './js/face.js', './js/heal.js', './js/store.js', './js/icons.js',
+  './js/app.js', './js/gl.js', './js/warp.js', './js/detect.js', './js/face.js', './js/heal.js', './js/store.js', './js/icons.js', './js/people.js',
   './js/tools-base.js', './js/tools-body.js', './js/tools-face.js', './js/tools-skin.js', './js/tools-edit.js',
   './icons/icon-192.png', './icons/apple-touch-icon.png',
 ];

@@ -14,13 +14,13 @@ const ell = (cx, cy, hw, hh, ang = 0) => ({ kind: 'ellipse', cx, cy, hw, hh, ang
 // fábrica das ferramentas com guias
 function shapeTool({ id, label, icon, hint, place, apply, slider, influence = true, noRotate = false, needsFace = false }) {
   return {
-    id, tab: 'body', label, icon, hint,
+    id, tab: 'body', label, icon, hint, protect: true, people: true,
     controls: [{ type: 'slider', key: 'v', label: slider.label, min: slider.min, max: slider.max, def: slider.def ?? 0 }],
     make: () => ({
       async init(C) {
         let pose = null, faces = null;
-        try { pose = await C.pose(); } catch (e) { console.warn(e); }
-        if (needsFace) { try { faces = await C.faces(); } catch (e) { console.warn(e); } }
+        try { pose = await C.bodyPose(); } catch (e) { console.warn(e); }
+        if (needsFace) { try { faces = await C.facesSel(); } catch (e) { console.warn(e); } }
         const r = place({ pose, faces, W: C.doc.w, H: C.doc.h });
         this.shapes = r.shapes;
         if (!r.auto) C.toast('Não achei o corpo sozinho. Arraste a guia até o lugar certo.');
@@ -29,7 +29,7 @@ function shapeTool({ id, label, icon, hint, place, apply, slider, influence = tr
       },
       render(C) {
         this.F.clear(); apply(this.F, this.shapes, C.params.v / 100);
-        return (this.out = C.E.warp(C.cur, this.F, this.out));
+        return (this.out = C.E.warp(C.cur, this.F, this.out, C.prot()));
       },
       down(C, p) { return this.giz.down(C, p); },
       move(C, p) { this.giz.move(C, p); },
@@ -95,11 +95,11 @@ export const BODY_TOOLS = [
     apply: slimBoxes(0.45, 0.5),
   }),
   {
-    id: 'stretch', tab: 'body', label: 'Alongar', icon: 'stretch', hint: 'Escolha a faixa entre as linhas (ex.: quadril até os pés).',
+    id: 'stretch', tab: 'body', label: 'Alongar', icon: 'stretch', people: true, hint: 'Escolha a faixa entre as linhas (ex.: quadril até os pés).',
     controls: [{ type: 'slider', key: 'v', label: 'Alongar', min: -50, max: 100, def: 0 }],
     make: () => ({
       async init(C) {
-        let pose = null; try { pose = await C.pose(); } catch (e) { console.warn(e); }
+        let pose = null; try { pose = await C.bodyPose(); } catch (e) { console.warn(e); }
         const H = C.doc.h; let y1 = H * 0.5, y2 = H * 0.95;
         if (ok(pose, 23, 24)) {
           const P = pose.pts; y1 = (P[23].y + P[24].y) / 2;
@@ -187,7 +187,7 @@ export const BODY_TOOLS = [
     apply: bulges(0.35),
   }),
   {
-    id: 'liquify', tab: 'body', label: 'Moldar', icon: 'liquify', hint: 'Arraste com um dedo para moldar. Dois dedos movem e dão zoom.',
+    id: 'liquify', tab: 'body', label: 'Moldar', icon: 'liquify', protect: true, people: true, keepOnPeople: true, hint: 'Arraste com um dedo para moldar. Dois dedos movem e dão zoom.',
     controls: [
       { type: 'seg', key: 'mode', def: 'push', options: [['push', 'Empurrar'], ['bloat', 'Ampliar'], ['pinch', 'Reduzir'], ['restore', 'Restaurar']] },
       { type: 'slider', key: 'size', label: 'Tamanho', min: 10, max: 100, def: 45, brush: true },
@@ -195,7 +195,7 @@ export const BODY_TOOLS = [
     ],
     make: () => ({
       init(C) { this.F = new Field(C.doc.w, C.doc.h, 420); this.old = new Float32Array(this.F.d.length); this.hist = []; this.redo = []; },
-      render(C) { return (this.out = C.E.warp(C.cur, this.F, this.out)); },
+      render(C) { return (this.out = C.E.warp(C.cur, this.F, this.out, C.prot())); },
       dab(C, p, dx = 0, dy = 0) {
         this.old.set(this.F.d);
         const k = C.params.force / 100; const mode = C.params.mode;

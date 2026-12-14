@@ -109,6 +109,48 @@ void main(){
   outColor = vec4(sampleCR(uImg, s, uImgSize).rgb, 1.);
 }`;
 
+// Fundo travado: a pessoa (máscara uMask, amostrada na posição de origem) se
+// deforma; o resto fica parado. Onde a pessoa encolhe aparece a "placa" de fundo.
+export const FS_WARP_P = HDR + `
+uniform sampler2D uImg; uniform vec2 uImgSize;
+uniform sampler2D uField; uniform vec2 uFieldSize; uniform float uCell;
+uniform sampler2D uMask; uniform sampler2D uPlate;
+vec2 fieldAt(vec2 p){
+  vec2 g = p / uCell; vec2 gi = clamp(floor(g), vec2(0.), uFieldSize - 2.);
+  vec2 f = clamp(g - gi, 0., 1.); ivec2 i = ivec2(gi);
+  vec2 a = texelFetch(uField, i, 0).rg, b = texelFetch(uField, i + ivec2(1, 0), 0).rg;
+  vec2 c = texelFetch(uField, i + ivec2(0, 1), 0).rg, d = texelFetch(uField, i + ivec2(1, 1), 0).rg;
+  return mix(mix(a, b, f.x), mix(c, d, f.x), f.y);
+}
+void main(){
+  vec2 p = gl_FragCoord.xy; vec2 dv = fieldAt(p);
+  vec2 s = clamp(p + dv, vec2(0.5), uImgSize - 0.5);
+  vec3 w = sampleCR(uImg, s, uImgSize).rgb;
+  float k = smoothstep(0.08, 0.6, length(dv));
+  if (k <= 0.) { outColor = vec4(w, 1.); return; }
+  float m = texture(uMask, s / uImgSize).r;
+  vec3 bg = texture(uPlate, p / uImgSize).rgb;
+  outColor = vec4(mix(w, mix(bg, w, m), k), 1.);
+}`;
+
+// Placa de fundo: dentro da pessoa, copia o fundo espelhado (mapa uMap, em
+// pixels da grade pequena); fora dela, a própria foto.
+export const FS_PLATE = HDR + `
+uniform sampler2D uImg; uniform vec2 uImgSize; uniform sampler2D uMap; uniform vec2 uMapSize; uniform sampler2D uMask, uWgt;
+void main(){
+  vec2 p = gl_FragCoord.xy; vec2 uv = p / uImgSize; vec3 c = texture(uImg, uv).rgb;
+  float wgt = max(smoothstep(0.02, 0.4, texture(uMask, uv).r), texture(uWgt, uv).r);
+  if (wgt <= 0.) { outColor = vec4(c, 1.); return; }
+  vec2 g = uv * uMapSize - 0.5; vec2 gi = clamp(floor(g), vec2(0.), uMapSize - 2.); vec2 f = clamp(g - gi, 0., 1.); ivec2 i = ivec2(gi);
+  vec2 a = texelFetch(uMap, i, 0).rg, b = texelFetch(uMap, i + ivec2(1, 0), 0).rg;
+  vec2 cc = texelFetch(uMap, i + ivec2(0, 1), 0).rg, d = texelFetch(uMap, i + ivec2(1, 1), 0).rg;
+  float spread = max(max(distance(a, b), distance(a, cc)), max(distance(a, d), distance(b, cc)));
+  vec2 m = spread > 6. ? (f.y < 0.5 ? (f.x < 0.5 ? a : b) : (f.x < 0.5 ? cc : d)) : mix(mix(a, b, f.x), mix(cc, d, f.x), f.y);
+  vec2 src = (m + 0.5) * uImgSize / uMapSize;
+  vec3 fill = texture(uImg, clamp(src, vec2(0.5), uImgSize - 0.5) / uImgSize).rgb;
+  outColor = vec4(mix(c, fill, wgt), 1.);
+}`;
+
 // Transformação afim (cortar/girar): pixel de saída -> pixel de entrada via mat3.
 export const FS_XFORM = HDR + `
 uniform sampler2D uImg; uniform vec2 uImgSize; uniform mat3 uM; uniform vec3 uBg;
@@ -297,12 +339,15 @@ export class Engine {
     return b;
   }
 
-  warp(img, field, out) {
+  // prot = {mask, plate} (fundo travado) ou null
+  warp(img, field, out, prot = null) {
     out = out && out.w === field.W && out.h === field.H ? out : (this.free(out), this.tex(field.W, field.H));
     if (!field.tex || field.tex.w !== field.gw || field.tex.h !== field.gh) {
       this.free(field.tex); field.tex = this.tex(field.gw, field.gh, 'rg32f', field.d);
     } else this.upload(field.tex, field.d);
-    return this.run(FS_WARP, out, { uImg: img, uField: field.tex, uFieldSize: [field.gw, field.gh], uCell: field.cell });
+    const u = { uImg: img, uField: field.tex, uFieldSize: [field.gw, field.gh], uCell: field.cell };
+    if (prot && prot.mask && prot.plate && prot.plate.w === field.W && prot.plate.h === field.H) return this.run(FS_WARP_P, out, { ...u, uMask: prot.mask, uPlate: prot.plate });
+    return this.run(FS_WARP, out, u);
   }
 
   resize(cssW, cssH, dpr) {
