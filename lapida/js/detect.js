@@ -34,7 +34,6 @@ const faceTask = () => task('face', (m, fs) => m.FaceLandmarker.createFromOption
 const poseTask = () => task('pose', (m, fs) => m.PoseLandmarker.createFromOptions(fs, {
   baseOptions: { modelAssetPath: url('models/pose_landmarker_full.task'), delegate: 'CPU' },
   runningMode: 'IMAGE', numPoses: 4, minPoseDetectionConfidence: 0.35, minPosePresenceConfidence: 0.35,
-  outputSegmentationMasks: true,
 }));
 const segTask = () => task('seg', (m, fs) => m.ImageSegmenter.createFromOptions(fs, {
   baseOptions: { modelAssetPath: url('models/selfie_multiclass_256x256.tflite'), delegate: 'CPU' },
@@ -94,31 +93,19 @@ export async function detectFaces(src, pose, prior = null) {
   return faces;
 }
 
-// Pose de até 4 pessoas: 33 pontos {x, y, v} em pixels cada, mais uma máscara
-// pequena (0..255) por pessoa. `pts` é a pessoa principal (a maior).
+// Pose de até 4 pessoas: 33 pontos {x, y, v} em pixels cada.
+// `pts` é a pessoa principal (a maior). (As máscaras por pessoa do MediaPipe
+// derrubam o runtime em algumas fotos; a separação usa o esqueleto.)
 export async function detectPose(src) {
   const pl = await poseTask();
   const { cv } = scaled(src, 1024);
-  const res = pl.detect(cv);
+  const res = pl.detect(cv); release(cv, src);
   const W = src.width, H = src.height;
   const poses = (res.landmarks || []).map(lm => lm.map(p => ({ x: p.x * W, y: p.y * H, v: p.visibility ?? 1 })));
-  let masks = [];
-  try {
-    masks = (res.segmentationMasks || []).map(m => {
-      const f = m.getAsFloat32Array(), mw = m.width, mh = m.height;
-      const k = Math.min(1, 384 / Math.max(mw, mh)), w = Math.max(1, Math.round(mw * k)), h = Math.max(1, Math.round(mh * k));
-      const d = new Uint8Array(w * h);
-      for (let y = 0; y < h; y++) { const sy = Math.min(mh - 1, Math.floor((y + 0.5) / k)) * mw; for (let x = 0; x < w; x++) d[y * w + x] = Math.round(Math.min(1, Math.max(0, f[sy + Math.min(mw - 1, Math.floor((x + 0.5) / k))])) * 255); }
-      return { w, h, d };
-    });
-  } catch (e) { masks = []; }
-  try { res.segmentationMasks?.forEach(m => m.close?.()); res.close?.(); } catch (e) { /* já liberado */ }
-  release(cv, src);
   if (!poses.length) return null;
-  if (masks.length !== poses.length) masks = [];
   const size = P => { const v = P.filter(p => p.v > 0.3); if (v.length < 4) return 0; const xs = v.map(p => p.x), ys = v.map(p => p.y); return (Math.max(...xs) - Math.min(...xs)) * (Math.max(...ys) - Math.min(...ys)); };
   let main = 0; poses.forEach((P, i) => { if (size(P) > size(poses[main])) main = i; });
-  return { pts: poses[main], poses, masks };
+  return { pts: poses[main], poses };
 }
 
 // Segmentação: máscaras 0..255 (pessoa, pele, cabelo) numa grade pequena.

@@ -46,8 +46,10 @@ function seedBones(lab, on, w, h, P, id, W, H) {
   const g = p => [p.x / W * w, p.y / H * h];
   const ok = i => P[i] && P[i].v > 0.3;
   const sw = ok(11) && ok(12) ? Math.hypot(P[11].x - P[12].x, P[11].y - P[12].y) / W * w : 0;
-  const r = Math.max(1.5, sw * 0.12);
-  const bones = [[11, 12], [23, 24], [11, 23], [12, 24], [11, 24], [12, 23], [11, 13], [13, 15], [12, 14], [14, 16], [23, 25], [25, 27], [24, 26], [26, 28], [0, 11], [0, 12]];
+  const ew = ok(7) && ok(8) ? Math.hypot(P[7].x - P[8].x, P[7].y - P[8].y) / W * w : 0;
+  const r = Math.max(1.5, sw * 0.12, ew * 0.25);
+  const bones = [[11, 12], [23, 24], [11, 23], [12, 24], [11, 24], [12, 23], [11, 13], [13, 15], [12, 14], [14, 16], [23, 25], [25, 27], [24, 26], [26, 28],
+    [0, 11], [0, 12], [0, 7], [0, 8], [7, 8], [27, 31], [28, 32]];
   for (const [a, b] of bones) {
     if (!ok(a) || !ok(b)) continue;
     const A = g(P[a]), B = g(P[b]); const L = Math.hypot(B[0] - A[0], B[1] - A[1]); const n = Math.max(1, Math.ceil(L / Math.max(1, r * 0.7)));
